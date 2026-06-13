@@ -16,12 +16,14 @@ const elements = {
   sceneMeta: document.getElementById("sceneMeta"),
   historyList: document.getElementById("historyList"),
   historyCount: document.getElementById("historyCount"),
+  understandingList: document.getElementById("understandingList"),
 };
 
 const appState = {
   snapshot: null,
   transcript: "",
   lastPrompt: "",
+  lastParsed: [],
   activityLog: [],
   recognition: null,
 };
@@ -49,6 +51,7 @@ async function sendCommand(text, source = "语音") {
   const payload = await response.json();
 
   appState.snapshot = payload.state;
+  appState.lastParsed = Array.isArray(payload.parsed) ? payload.parsed : [];
   appState.activityLog.unshift({
     title: `${source}指令`,
     prompt,
@@ -77,12 +80,14 @@ function render() {
   elements.sceneMeta.textContent = `主题 ${scene.theme} · 风格 ${scene.style} · 时间 ${scene.timeOfDay} · 天气 ${scene.weather}`;
   elements.historyCount.textContent = `${history.length} 次修改`;
   renderHistory();
+  renderUnderstanding();
   drawScene(scene);
 }
 
 function renderHistory() {
   if (appState.activityLog.length === 0) {
-    elements.historyList.innerHTML = '<div class="history-item"><strong>等待第一条指令</strong><p>可以直接点击“开始语音创作”，或者先试试左侧的快速指令。</p></div>';
+    elements.historyList.innerHTML =
+      '<div class="history-item"><strong>等待第一条指令</strong><p>可以直接点击“开始语音创作”，或者先试试左侧的快速指令。</p></div>';
     return;
   }
 
@@ -97,6 +102,66 @@ function renderHistory() {
       `,
     )
     .join("");
+}
+
+function renderUnderstanding() {
+  if (!appState.lastParsed.length) {
+    elements.understandingList.innerHTML =
+      '<div class="understanding-card"><strong>Ready</strong><p>系统还没有收到新指令。可以先点击快捷指令，或者直接说出你的创作要求。</p></div>';
+    return;
+  }
+
+  elements.understandingList.innerHTML = appState.lastParsed
+    .map(
+      (item) => `
+        <div class="understanding-card">
+          <strong>${escapeHtml(intentLabel(item.intent))}</strong>
+          <p>${escapeHtml(intentSummary(item))}</p>
+          <p><code>${escapeHtml(compactIntent(item))}</code></p>
+        </div>
+      `,
+    )
+    .join("");
+}
+
+function intentLabel(intent) {
+  const labels = {
+    generate: "Generate",
+    add: "Add",
+    remove: "Remove",
+    "adjust-color": "Adjust Color",
+    "scale-object": "Scale Object",
+    "move-object": "Move Object",
+    undo: "Undo",
+    redo: "Redo",
+    reset: "Reset",
+    help: "Help",
+    empty: "Empty",
+  };
+  return labels[intent] || "Command";
+}
+
+function intentSummary(item) {
+  if (item.intent === "generate") return "系统将当前输入理解为生成新场景的请求。";
+  if (item.intent === "add") return `识别为添加元素，目标对象为 ${item.objectType || "unknown"}。`;
+  if (item.intent === "remove") return `识别为删除操作，目标对象为 ${item.objectType || "auto"}。`;
+  if (item.intent === "adjust-color") return `识别为颜色调整，作用区域为 ${item.target || "all"}，颜色信号为 ${item.color || "auto"}。`;
+  if (item.intent === "scale-object") return `识别为大小调整，目标对象为 ${item.objectType || "auto"}。`;
+  if (item.intent === "move-object") return `识别为移动操作，方向为 ${item.direction || "unknown"}。`;
+  if (item.intent === "undo") return "识别为撤销上一步操作。";
+  if (item.intent === "redo") return "识别为重做操作。";
+  if (item.intent === "reset") return "识别为清空当前作品并重新开始。";
+  if (item.intent === "help") return "识别为查看帮助指令。";
+  return "系统已收到指令，但暂时没有更详细的理解说明。";
+}
+
+function compactIntent(item) {
+  const compact = {};
+  ["intent", "objectType", "target", "direction", "color"].forEach((key) => {
+    if (item[key]) compact[key] = item[key];
+  });
+  if (typeof item.amount === "number") compact.amount = item.amount;
+  return JSON.stringify(compact);
 }
 
 function drawScene(scene) {
@@ -386,7 +451,7 @@ function startRecognition() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
     setStatus("error", "不支持");
-    elements.assistantMessage.textContent = "当前浏览器不支持语音识别。你仍然可以点击左侧快速指令体验原型。";
+    elements.assistantMessage.textContent = "当前浏览器不支持语音识别。你仍然可以点击左侧快捷指令体验原型。";
     return;
   }
 
