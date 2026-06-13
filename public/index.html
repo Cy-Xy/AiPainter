@@ -8,102 +8,143 @@
   </head>
   <body>
     <div class="app-shell">
-      <aside class="control-panel">
-        <div class="brand-card">
+      <aside class="sidebar">
+        <section class="panel hero-card">
           <p class="eyebrow">Contest Prototype</p>
           <h1>AI 语音绘图工具</h1>
-          <p class="subtitle">只要开口，系统就会理解、绘制、修改并导出你的画面。</p>
-        </div>
+          <p class="subcopy">
+            当前版本以阿里云生图模型为核心。先生成第一张图，之后可以结合当前图片和文字描述继续修改，还支持框选局部区域进行定向编辑。
+          </p>
+        </section>
 
-        <section class="panel-card status-card">
-          <div class="status-row">
-            <span class="status-label">系统状态</span>
-            <span id="statusBadge" class="status-badge idle">空闲</span>
+        <section class="panel">
+          <div class="row split">
+            <div>
+              <h2>系统状态</h2>
+              <p id="statusText" class="muted">准备就绪</p>
+            </div>
+            <span id="statusBadge" class="badge idle">空闲</span>
           </div>
-          <p id="assistantMessage" class="assistant-message">准备好了，请直接说出你想画什么。</p>
-          <div class="action-row">
-            <button id="micButton" class="primary-button">开始语音创作</button>
-            <button id="stopButton" class="ghost-button">停止监听</button>
+          <p id="assistantMessage" class="assistant-message">
+            先输入描述生成第一张图，之后你可以继续说“把右上角天空改亮一点”这类修改要求。
+          </p>
+          <div class="button-row">
+            <button id="micButton" class="button secondary">开始语音</button>
+            <button id="stopButton" class="button ghost">停止</button>
           </div>
         </section>
 
-        <section class="panel-card">
-          <div class="section-title-row">
-            <h2>识别文本</h2>
-            <button id="retryButton" class="text-button">重新发送</button>
+        <section class="panel">
+          <div class="row split">
+            <h2>尺寸设置</h2>
+            <span class="badge soft">默认 1000 × 760</span>
+          </div>
+          <div class="size-grid">
+            <label>
+              <span>宽度</span>
+              <input id="widthInput" type="number" min="256" max="2048" step="1" value="1000" />
+            </label>
+            <label>
+              <span>高度</span>
+              <input id="heightInput" type="number" min="256" max="2048" step="1" value="760" />
+            </label>
+          </div>
+          <p class="muted">尺寸会同时用于生成新图和后续编辑，你可以自由调整比例。</p>
+        </section>
+
+        <section class="panel">
+          <div class="row split">
+            <h2>输入描述</h2>
+            <button id="retryButton" class="text-button">重发上一条</button>
+          </div>
+          <textarea
+            id="promptInput"
+            class="prompt-input"
+            placeholder="例如：生成一张未来城市夜景。或者：保留主体不变，只把左下角的草地改成一片湖水。"
+          ></textarea>
+          <div class="button-stack">
+            <button id="generateButton" class="button primary">生成新图</button>
+            <button id="editButton" class="button accent">基于当前图片修改</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="row split">
+            <h2>选区编辑</h2>
+            <span id="selectionSummary" class="badge soft">未选择区域</span>
+          </div>
+          <p class="muted">
+            在右侧图片上拖拽框选后，再点击“基于当前图片修改”，服务器会把选区一起提交给模型，优先做局部调整。
+          </p>
+          <div class="button-row">
+            <button id="clearSelectionButton" class="button ghost">清除选区</button>
+            <button id="toggleSelectionButton" class="button secondary">开启框选</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>快捷灵感</h2>
+          <div class="chip-list">
+            <button class="chip" data-prompt="生成一张赛博朋克风的城市夜景，街道被雨水打湿，霓虹灯映在地面上。">未来城市</button>
+            <button class="chip" data-prompt="生成一张海边日落插画，天空有层次丰富的晚霞，前景是一条木栈道。">海边日落</button>
+            <button class="chip" data-prompt="保留主体不变，只把右上角天空加上几朵更蓬松的云。">补天空细节</button>
+            <button class="chip" data-prompt="保留画面主体，只把左下角改成一片花海，颜色更明亮。">局部换景</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>历史控制</h2>
+          <div class="button-grid">
+            <button id="undoButton" class="button ghost">撤销</button>
+            <button id="redoButton" class="button ghost">重做</button>
+            <button id="resetButton" class="button ghost">清空会话</button>
+            <button id="exportButton" class="button primary">打开原图</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="row split">
+            <h2>语音转写</h2>
+            <span class="badge soft">Speech Trace</span>
           </div>
           <div id="transcriptBox" class="transcript-box">等待语音输入...</div>
         </section>
-
-        <section class="panel-card">
-          <h2>快速指令</h2>
-          <div class="chip-list">
-            <button class="chip" data-prompt="生成一幅未来城市夜景，赛博朋克风格，有霓虹灯和悬浮汽车">未来城市</button>
-            <button class="chip" data-prompt="生成一张海边日落场景，有椰树和人物剪影">海边日落</button>
-            <button class="chip" data-prompt="生成一幅森林场景，有小河、远山和旅行者">森林旅行</button>
-            <button class="chip" data-prompt="加一棵树在左边">加树</button>
-            <button class="chip" data-prompt="天空更蓝一点">调天空</button>
-            <button class="chip" data-prompt="撤销上一步">撤销</button>
-          </div>
-        </section>
-
-        <section class="panel-card">
-          <h2>作品控制</h2>
-          <div class="action-grid">
-            <button id="undoButton" class="ghost-button">撤销</button>
-            <button id="redoButton" class="ghost-button">重做</button>
-            <button id="resetButton" class="ghost-button">清空</button>
-            <button id="exportButton" class="primary-button alt">导出 PNG</button>
-          </div>
-        </section>
-
-        <section class="panel-card help-card">
-          <h2>示例语音</h2>
-          <ul>
-            <li>“生成一幅森林场景，有远山、小河和人物。”</li>
-            <li>“把天空调亮一点，再加一朵云。”</li>
-            <li>“删除左边的树，右边建筑更高一点。”</li>
-            <li>“撤销上一步。”</li>
-          </ul>
-        </section>
       </aside>
 
-      <main class="stage-panel">
-        <section class="hero-panel">
-          <div class="hero-copy">
-            <p class="eyebrow">Voice First Canvas</p>
-            <h2 id="sceneTitle">未命名作品</h2>
-            <p id="sceneMeta" class="scene-meta">主题 custom · 风格 illustration · 时间 sunset</p>
+      <main class="workspace">
+        <section class="panel stage-header">
+          <div>
+            <p class="eyebrow">Image Workspace</p>
+            <h2>当前作品</h2>
+            <p id="imageMeta" class="muted">还没有生成图片</p>
           </div>
-          <div class="hero-actions">
-            <span class="mini-pill">语音识别</span>
-            <span class="mini-pill">命令解析</span>
-            <span class="mini-pill">Canvas 绘制</span>
+          <div class="header-badges">
+            <span id="historyBadge" class="badge soft">0 / 0</span>
+            <span id="modeBadge" class="badge">待生成</span>
           </div>
         </section>
 
-        <section class="canvas-card">
-          <canvas id="sceneCanvas" width="800" height="600"></canvas>
+        <section class="panel stage-panel">
+          <div id="emptyState" class="empty-state">
+            <strong>等待第一张图片</strong>
+            <p>输入文字描述后点击“生成新图”，这里会显示当前图片。之后每次修改都会形成一条新的历史版本。</p>
+          </div>
+          <div id="imageViewport" class="image-viewport hidden">
+            <div id="selectionOverlay" class="selection-overlay hidden"></div>
+            <img id="generatedImage" alt="当前生成图片" />
+          </div>
         </section>
 
-        <section class="timeline-card">
-          <div class="section-title-row">
-            <h2>最近操作</h2>
-            <span id="historyCount" class="mini-pill soft">0 次修改</span>
+        <section class="panel timeline-panel">
+          <div class="row split">
+            <h2>最近历史</h2>
+            <span id="historyCount" class="badge soft">0 条记录</span>
           </div>
           <div id="historyList" class="history-list"></div>
-        </section>
-
-        <section class="timeline-card">
-          <div class="section-title-row">
-            <h2>理解结果</h2>
-            <span class="mini-pill soft">Intent View</span>
-          </div>
-          <div id="understandingList" class="understanding-list"></div>
         </section>
       </main>
     </div>
 
     <script src="/app.js"></script>
   </body>
-  </html>
+</html>
