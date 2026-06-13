@@ -107,7 +107,6 @@ function detectObjectType(text) {
     ["building", /建筑|大楼|楼/],
     ["star", /星|雪花/],
   ];
-
   const match = pairs.find((entry) => entry[1].test(text));
   return match ? match[0] : null;
 }
@@ -124,7 +123,6 @@ function detectColor(text) {
     ["orange", /橙/],
     ["dark", /黑|深/],
   ];
-
   const match = pairs.find((entry) => entry[1].test(text));
   return match ? match[0] : null;
 }

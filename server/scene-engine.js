@@ -153,8 +153,8 @@ function pickTimeOfDay(prompt) {
 
 function pickWeather(prompt) {
   if (/雨|下雨/i.test(prompt)) return "rainy";
-  if (/雪/.test(prompt)) return "snowy";
-  if (/雾/.test(prompt)) return "foggy";
+  if (/雪/i.test(prompt)) return "snowy";
+  if (/雾/i.test(prompt)) return "foggy";
   return "clear";
 }
 
@@ -295,7 +295,6 @@ function themeLabel(theme) {
     cyberpunk: "赛博朋克",
     watercolor: "水彩",
   };
-
   return map[theme] || "创作";
 }
 
@@ -306,7 +305,6 @@ function buildSceneTitle(theme, timeOfDay, style) {
     morning: "清晨",
     day: "日景",
   };
-
   const styleMap = {
     realistic: "写实",
     anime: "动漫",
@@ -315,9 +313,29 @@ function buildSceneTitle(theme, timeOfDay, style) {
     poster: "海报",
     illustration: "",
   };
-
   const styleText = styleMap[style] ? `${styleMap[style]} ` : "";
   return `${styleText}${themeLabel(theme)}${timeMap[timeOfDay] || "场景"}`.trim();
+}
+
+function findObjectType(text) {
+  const entries = [
+    ["tree", /树|松树|椰树/],
+    ["house", /房子|小屋|屋子/],
+    ["mountain", /山|雪山|高山/],
+    ["cloud", /云/],
+    ["sun", /太阳/],
+    ["moon", /月亮|月球/],
+    ["bird", /鸟/],
+    ["river", /河|水|溪流|海浪/],
+    ["person", /人|人物|主角|女孩|男孩/],
+    ["cat", /猫/],
+    ["car", /车|汽车|悬浮车/],
+    ["building", /楼|建筑|大楼/],
+    ["star", /星|星星|雪花/],
+  ];
+
+  const match = entries.find((entry) => entry[1].test(text));
+  return match ? match[0] : null;
 }
 
 function findPosition(text) {
@@ -344,7 +362,6 @@ function findColor(text) {
     ["#111827", /黑/],
     ["#fb923c", /橙/],
   ];
-
   const match = colors.find((entry) => entry[1].test(text));
   return match ? match[0] : null;
 }
@@ -376,7 +393,6 @@ function typeLabel(type) {
     building: "建筑",
     star: "星星",
   };
-
   return map[type] || "元素";
 }
 
@@ -400,6 +416,10 @@ function removeObject(state, type, text) {
   return objects.pop();
 }
 
+function shiftSceneColor(state, target, amount) {
+  shiftSceneColorWithTone(state, target, amount, null);
+}
+
 function shiftSceneColorWithTone(state, target, amount, color) {
   const background = state.scene.background;
   const palette = colorPalette(color, amount);
@@ -415,7 +435,6 @@ function shiftSceneColorWithTone(state, target, amount, color) {
     background.ground = palette.ground;
     background.accent = palette.accent;
   }
-
   state.updatedAt = Date.now();
 }
 
@@ -489,7 +508,6 @@ function colorPalette(color, amount) {
 function adjustObjectScale(state, type, amount) {
   const target = [...state.scene.objects].reverse().find((item) => !type || item.type === type);
   if (!target) return null;
-
   target.scale = Math.max(0.55, Math.min(2.4, target.scale + amount));
   state.updatedAt = Date.now();
   return target;
@@ -498,12 +516,10 @@ function adjustObjectScale(state, type, amount) {
 function moveObject(state, type, direction) {
   const target = [...state.scene.objects].reverse().find((item) => !type || item.type === type);
   if (!target) return null;
-
   if (direction === "up") target.y -= 30;
   if (direction === "down") target.y += 30;
   if (direction === "left") target.x -= 40;
   if (direction === "right") target.x += 40;
-
   state.updatedAt = Date.now();
   return target;
 }
