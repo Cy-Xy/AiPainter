@@ -275,6 +275,13 @@ button {
   margin-top: 18px;
 }
 
+.understanding-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
 .history-item {
   padding: 14px 16px;
   border-radius: 16px;
@@ -291,6 +298,37 @@ button {
 .history-item p {
   margin: 0;
   line-height: 1.55;
+}
+
+.understanding-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.understanding-card strong {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(103, 232, 249, 0.12);
+  color: var(--cyan);
+  font-size: 12px;
+}
+
+.understanding-card p {
+  margin: 10px 0 0;
+  color: var(--text-main);
+  line-height: 1.55;
+}
+
+.understanding-card code {
+  color: var(--amber);
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
 }
 
 .soft {
@@ -322,6 +360,10 @@ button {
   }
 
   .action-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .understanding-list {
     grid-template-columns: 1fr;
   }
 }
