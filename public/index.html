@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI 语音绘图工具</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="control-panel">
+        <div class="brand-card">
+          <p class="eyebrow">Contest Prototype</p>
+          <h1>AI 语音绘图工具</h1>
+          <p class="subtitle">只要开口，系统就会理解、绘制、修改并导出你的画面。</p>
+        </div>
+
+        <section class="panel-card status-card">
+          <div class="status-row">
+            <span class="status-label">系统状态</span>
+            <span id="statusBadge" class="status-badge idle">空闲</span>
+          </div>
+          <p id="assistantMessage" class="assistant-message">准备好了，请直接说出你想画什么。</p>
+          <div class="action-row">
+            <button id="micButton" class="primary-button">开始语音创作</button>
+            <button id="stopButton" class="ghost-button">停止监听</button>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="section-title-row">
+            <h2>识别文本</h2>
+            <button id="retryButton" class="text-button">重新发送</button>
+          </div>
+          <div id="transcriptBox" class="transcript-box">等待语音输入...</div>
+        </section>
+
+        <section class="panel-card">
+          <h2>快速指令</h2>
+          <div class="chip-list">
+            <button class="chip" data-prompt="生成一幅未来城市夜景，赛博朋克风格，有霓虹灯和悬浮汽车">未来城市</button>
+            <button class="chip" data-prompt="生成一张海边日落场景，有椰树和人物剪影">海边日落</button>
+            <button class="chip" data-prompt="生成一幅森林场景，有小河、远山和旅行者">森林旅行</button>
+            <button class="chip" data-prompt="加一棵树在左边">加树</button>
+            <button class="chip" data-prompt="天空更蓝一点">调天空</button>
+            <button class="chip" data-prompt="撤销上一步">撤销</button>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <h2>作品控制</h2>
+          <div class="action-grid">
+            <button id="undoButton" class="ghost-button">撤销</button>
+            <button id="redoButton" class="ghost-button">重做</button>
+            <button id="resetButton" class="ghost-button">清空</button>
+            <button id="exportButton" class="primary-button alt">导出 PNG</button>
+          </div>
+        </section>
+
+        <section class="panel-card help-card">
+          <h2>示例语音</h2>
+          <ul>
+            <li>“生成一幅森林场景，有远山、小河和人物。”</li>
+            <li>“把天空调亮一点，再加一朵云。”</li>
+            <li>“删除左边的树，右边建筑更高一点。”</li>
+            <li>“撤销上一步。”</li>
+          </ul>
+        </section>
+      </aside>
+
+      <main class="stage-panel">
+        <section class="hero-panel">
+          <div class="hero-copy">
+            <p class="eyebrow">Voice First Canvas</p>
+            <h2 id="sceneTitle">未命名作品</h2>
+            <p id="sceneMeta" class="scene-meta">主题 custom · 风格 illustration · 时间 sunset</p>
+          </div>
+          <div class="hero-actions">
+            <span class="mini-pill">语音识别</span>
+            <span class="mini-pill">命令解析</span>
+            <span class="mini-pill">Canvas 绘制</span>
+          </div>
+        </section>
+
+        <section class="canvas-card">
+          <canvas id="sceneCanvas" width="800" height="600"></canvas>
+        </section>
+
+        <section class="timeline-card">
+          <div class="section-title-row">
+            <h2>最近操作</h2>
+            <span id="historyCount" class="mini-pill soft">0 次修改</span>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </section>
+      </main>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+  </html>

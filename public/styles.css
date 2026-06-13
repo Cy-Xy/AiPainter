@@ -1,0 +1,327 @@
+:root {
+  --bg-ink: #09111f;
+  --bg-deep: #0f1f34;
+  --panel: rgba(11, 20, 36, 0.76);
+  --panel-soft: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.12);
+  --text-main: #ecf4ff;
+  --text-dim: #a9bed8;
+  --mint: #86efac;
+  --amber: #ffd166;
+  --cyan: #67e8f9;
+  --rose: #ff8fab;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  font-family: "Segoe UI Variable Display", "Avenir Next", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text-main);
+  background:
+    radial-gradient(circle at top left, rgba(255, 209, 102, 0.22), transparent 24%),
+    radial-gradient(circle at top right, rgba(103, 232, 249, 0.16), transparent 25%),
+    linear-gradient(140deg, var(--bg-ink), #0c1830 45%, var(--bg-deep));
+}
+
+body {
+  padding: 24px;
+}
+
+button {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 22px;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+.control-panel,
+.stage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.brand-card,
+.panel-card,
+.hero-panel,
+.canvas-card,
+.timeline-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow);
+}
+
+.brand-card {
+  padding: 24px;
+  background:
+    linear-gradient(135deg, rgba(255, 209, 102, 0.16), rgba(103, 232, 249, 0.1)),
+    var(--panel);
+}
+
+.brand-card h1 {
+  margin: 8px 0 10px;
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.subtitle,
+.assistant-message,
+.scene-meta,
+.help-card li,
+#transcriptBox,
+.history-item p {
+  color: var(--text-dim);
+}
+
+.eyebrow {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 12px;
+  color: var(--amber);
+}
+
+.panel-card,
+.timeline-card {
+  padding: 20px;
+}
+
+.status-row,
+.section-title-row,
+.hero-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.status-label,
+.panel-card h2,
+.timeline-card h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.status-badge,
+.mini-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+.status-badge.listening {
+  background: rgba(103, 232, 249, 0.16);
+  color: var(--cyan);
+}
+
+.status-badge.thinking {
+  background: rgba(255, 209, 102, 0.16);
+  color: var(--amber);
+}
+
+.status-badge.idle {
+  background: rgba(134, 239, 172, 0.16);
+  color: var(--mint);
+}
+
+.status-badge.error {
+  background: rgba(255, 143, 171, 0.14);
+  color: var(--rose);
+}
+
+.assistant-message {
+  min-height: 44px;
+  margin: 16px 0 18px;
+  line-height: 1.55;
+}
+
+.action-row,
+.action-grid,
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.primary-button,
+.ghost-button,
+.chip,
+.text-button {
+  transition:
+    transform 180ms ease,
+    background 180ms ease,
+    border-color 180ms ease;
+}
+
+.primary-button,
+.ghost-button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 14px;
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #ffd166, #ff8fab);
+  color: #1f2937;
+  font-weight: 700;
+}
+
+.primary-button.alt {
+  background: linear-gradient(135deg, #67e8f9, #86efac);
+}
+
+.ghost-button,
+.chip,
+.text-button {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.primary-button:hover,
+.ghost-button:hover,
+.chip:hover,
+.text-button:hover {
+  transform: translateY(-1px);
+}
+
+.transcript-box {
+  min-height: 108px;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  line-height: 1.6;
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.chip {
+  padding: 10px 14px;
+  border-radius: 999px;
+}
+
+.text-button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+}
+
+.help-card ul {
+  margin: 14px 0 0;
+  padding-left: 20px;
+  line-height: 1.65;
+}
+
+.hero-panel {
+  padding: 20px 24px;
+}
+
+.hero-copy h2 {
+  margin: 8px 0;
+  font-size: 34px;
+}
+
+.canvas-card {
+  padding: 16px;
+}
+
+#sceneCanvas {
+  width: 100%;
+  max-width: 100%;
+  display: block;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1c365a 0%, #ffd7a1 60%, #355c3d 100%);
+}
+
+.timeline-card {
+  min-height: 190px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.history-item {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.history-item strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+
+.history-item p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.soft {
+  color: var(--text-dim);
+}
+
+@media (max-width: 1080px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .control-panel {
+    order: 2;
+  }
+
+  .stage-panel {
+    order: 1;
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    padding: 14px;
+  }
+
+  .brand-card h1,
+  .hero-copy h2 {
+    font-size: 26px;
+  }
+
+  .action-grid {
+    grid-template-columns: 1fr;
+  }
+}
