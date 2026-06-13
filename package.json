@@ -1,0 +1,20 @@
+{
+  "name": "ai-voice-painter",
+  "version": "1.0.0",
+  "description": "A local AI voice drawing tool prototype for contest demos.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "voice",
+    "drawing",
+    "ai",
+    "contest"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
