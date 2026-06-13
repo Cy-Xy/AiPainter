@@ -1,7 +1,7 @@
 function parseCommands(text) {
   const prompt = String(text || "").trim();
   const segments = splitCommandText(prompt);
-  const parsed = segments.map((segment) => parseSingleCommand(segment));
+  const parsed = mergeFollowupSegments(segments.map((segment) => parseSingleCommand(segment)));
   const actionable = parsed.filter((item) => item.intent !== "empty");
 
   if (actionable.length > 1 && actionable.every((item) => item.intent === "generate")) {
@@ -35,6 +35,16 @@ function parseSingleCommand(text) {
     return { intent: "reset", prompt };
   }
 
+  if (/重绘|重画|局部重绘|局部重画|补画|细化|优化一下|只改|只重画|只重绘|改一下这部分|改一小部分|补一下/.test(normalized)) {
+    return {
+      intent: "redraw-part",
+      objectType: detectObjectType(normalized),
+      target: detectAreaTarget(normalized),
+      direction: detectDirection(normalized),
+      prompt,
+    };
+  }
+
   if (/加|添加|增加|再来/.test(normalized)) {
     const objectType = detectObjectType(normalized);
     if (objectType) {
@@ -49,7 +59,7 @@ function parseSingleCommand(text) {
   if (/亮一点|更亮|更明亮|调亮|更暗|调暗|更深|更蓝|更红|更绿|更黄|改成.*色|变成.*色/.test(normalized)) {
     return {
       intent: "adjust-color",
-      target: /天空|天/.test(normalized) ? "sky" : /地面|草地|地/.test(normalized) ? "ground" : "all",
+      target: detectAreaTarget(normalized) || "all",
       amount: /暗|深/.test(normalized) ? -1 : 1,
       color: detectColor(normalized),
       prompt,
@@ -65,20 +75,9 @@ function parseSingleCommand(text) {
     };
   }
 
-  if (/往左|左移/.test(normalized)) {
-    return { intent: "move-object", objectType: detectObjectType(normalized), direction: "left", prompt };
-  }
-
-  if (/往右|右移/.test(normalized)) {
-    return { intent: "move-object", objectType: detectObjectType(normalized), direction: "right", prompt };
-  }
-
-  if (/往上|上移/.test(normalized)) {
-    return { intent: "move-object", objectType: detectObjectType(normalized), direction: "up", prompt };
-  }
-
-  if (/往下|下移/.test(normalized)) {
-    return { intent: "move-object", objectType: detectObjectType(normalized), direction: "down", prompt };
+  const direction = detectDirection(normalized);
+  if (direction) {
+    return { intent: "move-object", objectType: detectObjectType(normalized), direction, prompt };
   }
 
   return { intent: "generate", prompt };
@@ -86,9 +85,32 @@ function parseSingleCommand(text) {
 
 function splitCommandText(text) {
   return String(text || "")
-    .split(/[，,。；;]/)
+    .split(/[，。；;、]/)
     .map((segment) => segment.trim())
     .filter(Boolean);
+}
+
+function mergeFollowupSegments(parsed) {
+  const merged = [];
+
+  parsed.forEach((item) => {
+    const previous = merged[merged.length - 1];
+    const shouldAttach =
+      previous &&
+      previous.intent === "redraw-part" &&
+      item.intent === "generate" &&
+      !detectObjectType(item.prompt) &&
+      !/生成|画一幅|重新生成|做一张/.test(item.prompt);
+
+    if (shouldAttach) {
+      previous.prompt = `${previous.prompt}，${item.prompt}`;
+      return;
+    }
+
+    merged.push(item);
+  });
+
+  return merged;
 }
 
 function detectObjectType(text) {
@@ -107,6 +129,7 @@ function detectObjectType(text) {
     ["building", /建筑|大楼|楼/],
     ["star", /星|雪花/],
   ];
+
   const match = pairs.find((entry) => entry[1].test(text));
   return match ? match[0] : null;
 }
@@ -121,10 +144,25 @@ function detectColor(text) {
     ["pink", /粉/],
     ["purple", /紫/],
     ["orange", /橙/],
-    ["dark", /黑|深/],
+    ["dark", /黑|暗|深/],
   ];
+
   const match = pairs.find((entry) => entry[1].test(text));
   return match ? match[0] : null;
+}
+
+function detectAreaTarget(text) {
+  if (/天空|天幕/.test(text)) return "sky";
+  if (/地面|草地|地板|海面|水面/.test(text)) return "ground";
+  return null;
+}
+
+function detectDirection(text) {
+  if (/往左|左移|左边|左侧/.test(text)) return "left";
+  if (/往右|右移|右边|右侧/.test(text)) return "right";
+  if (/往上|上移|上方|上面/.test(text)) return "up";
+  if (/往下|下移|下方|下面/.test(text)) return "down";
+  return null;
 }
 
 module.exports = {

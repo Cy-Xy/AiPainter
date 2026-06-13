@@ -1,0 +1,17 @@
+{
+  "activeProvider": "alibaba",
+  "providers": {
+    "alibaba": {
+      "enabled": true,
+      "baseURL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "apiKey": "REPLACE_WITH_YOUR_ALIBABA_API_KEY",
+      "model": "qwen-plus",
+      "imageGenerationURL": "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+      "imageModel": "wan2.7-image-pro",
+      "imageSize": "1000*760",
+      "imageCount": 1,
+      "imageWatermark": false,
+      "imageThinkingMode": true
+    }
+  }
+}
