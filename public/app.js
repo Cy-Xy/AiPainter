@@ -1,4 +1,4 @@
-﻿const canvas = document.getElementById("drawCanvas");
+const canvas = document.getElementById("drawCanvas");
 const context = canvas.getContext("2d");
 
 const elements = {
@@ -7,12 +7,8 @@ const elements = {
   imageModeButton: document.getElementById("imageModeButton"),
   statusBadge: document.getElementById("statusBadge"),
   statusText: document.getElementById("statusText"),
-  assistantMessage: document.getElementById("assistantMessage"),
   promptInput: document.getElementById("promptInput"),
-  widthInput: document.getElementById("widthInput"),
-  heightInput: document.getElementById("heightInput"),
   micButton: document.getElementById("micButton"),
-  stopButton: document.getElementById("stopButton"),
   retryButton: document.getElementById("retryButton"),
   drawCommandButton: document.getElementById("drawCommandButton"),
   generateButton: document.getElementById("generateButton"),
@@ -23,7 +19,6 @@ const elements = {
   redoButton: document.getElementById("redoButton"),
   resetButton: document.getElementById("resetButton"),
   exportButton: document.getElementById("exportButton"),
-  transcriptBox: document.getElementById("transcriptBox"),
   workspaceEyebrow: document.getElementById("workspaceEyebrow"),
   workspaceTitle: document.getElementById("workspaceTitle"),
   workspaceMeta: document.getElementById("workspaceMeta"),
@@ -31,13 +26,13 @@ const elements = {
   parserBadge: document.getElementById("parserBadge"),
   historyCount: document.getElementById("historyCount"),
   historyList: document.getElementById("historyList"),
+  drawLayout: document.getElementById("drawLayout"),
   drawWorkspace: document.getElementById("drawWorkspace"),
+  drawInspector: document.getElementById("drawInspector"),
   imageWorkspace: document.getElementById("imageWorkspace"),
   drawActions: document.getElementById("drawActions"),
   imageActions: document.getElementById("imageActions"),
   selectionPanel: document.getElementById("selectionPanel"),
-  drawChips: document.getElementById("drawChips"),
-  imageChips: document.getElementById("imageChips"),
   elementCountBadge: document.getElementById("elementCountBadge"),
   elementList: document.getElementById("elementList"),
   emptyState: document.getElementById("emptyState"),
@@ -45,6 +40,18 @@ const elements = {
   generatedImage: document.getElementById("generatedImage"),
   selectionOverlay: document.getElementById("selectionOverlay"),
   selectionSummary: document.getElementById("selectionSummary"),
+  configButton: document.getElementById("configButton"),
+  configModal: document.getElementById("configModal"),
+  configBackdrop: document.getElementById("configBackdrop"),
+  closeConfigButton: document.getElementById("closeConfigButton"),
+  providerSelect: document.getElementById("providerSelect"),
+  chatBaseURLInput: document.getElementById("chatBaseURLInput"),
+  chatModelInput: document.getElementById("chatModelInput"),
+  imageModelInput: document.getElementById("imageModelInput"),
+  imageGenerationURLInput: document.getElementById("imageGenerationURLInput"),
+  apiKeyInput: document.getElementById("apiKeyInput"),
+  applyPresetButton: document.getElementById("applyPresetButton"),
+  saveConfigButton: document.getElementById("saveConfigButton"),
 };
 
 const appState = {
@@ -54,146 +61,231 @@ const appState = {
   selectionEnabled: true,
   selection: null,
   dragStart: null,
+  config: null,
+  presets: [],
+  isListening: false,
+  autoSubmitTimer: null,
 };
 
-async function fetchSession() {
-  const response = await fetch("/api/session");
-  const payload = await response.json();
-  appState.snapshot = payload;
-  syncSizeInputs(payload.preferences);
-  render();
-}
-
-function syncSizeInputs(preferences) {
-  if (!preferences) return;
-  elements.widthInput.value = preferences.width || 1000;
-  elements.heightInput.value = preferences.height || 760;
-}
-
-function getSizePayload() {
-  return {
-    width: Number.parseInt(elements.widthInput.value, 10) || 1000,
-    height: Number.parseInt(elements.heightInput.value, 10) || 760,
-  };
-}
-
-async function postJson(url, body) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-  return response.json();
-}
-
-async function changeMode(mode) {
-  const payload = await postJson("/api/mode", { mode });
-  applyResponse(payload, { speak: false, clearSelection: false });
-}
-
-async function handleDrawCommand() {
-  const prompt = elements.promptInput.value.trim();
-  if (!prompt) return;
-
-  appState.lastPrompt = prompt;
-  setStatus("thinking", "处理中", "正在解析绘图指令...");
-  const payload = await postJson("/api/draw/command", {
-    prompt,
-    ...getSizePayload(),
-  });
-  applyResponse(payload, { speak: false, clearSelection: false });
-}
-
-async function handleGenerateImage() {
-  const prompt = elements.promptInput.value.trim();
-  if (!prompt) return;
-
-  appState.lastPrompt = prompt;
-  setStatus("thinking", "处理中", "正在生成图片...");
-  const payload = await postJson("/api/image/generate", {
-    prompt,
-    ...getSizePayload(),
-  });
-  applyResponse(payload, { speak: false, clearSelection: true });
-}
-
-async function handleEditImage() {
-  const prompt = elements.promptInput.value.trim();
-  if (!prompt) return;
-
-  appState.lastPrompt = prompt;
-  setStatus("thinking", "处理中", "正在基于当前图片进行修改...");
-  const payload = await postJson("/api/image/edit", {
-    prompt,
-    ...getSizePayload(),
-    selection: appState.selection,
-  });
-  applyResponse(payload, { speak: false, clearSelection: true });
-}
-
-async function handleUndo() {
-  const mode = currentMode();
-  setStatus("thinking", "处理中", "正在撤销...");
-  const payload = await postJson("/api/undo", { mode });
-  applyResponse(payload, { speak: false, clearSelection: mode === "image" });
-}
-
-async function handleRedo() {
-  const mode = currentMode();
-  setStatus("thinking", "处理中", "正在重做...");
-  const payload = await postJson("/api/redo", { mode });
-  applyResponse(payload, { speak: false, clearSelection: mode === "image" });
-}
-
-async function handleReset() {
-  const mode = currentMode();
-  setStatus("thinking", "处理中", "正在重置当前模式...");
-  const payload = await postJson("/api/reset", { mode });
-  applyResponse(payload, { speak: false, clearSelection: mode === "image" });
-}
-
-function applyResponse(payload, options = {}) {
-  const { speak = false, clearSelection: shouldClearSelection = false } = options;
-  appState.snapshot = payload.state || appState.snapshot;
-  syncSizeInputs(appState.snapshot?.preferences);
-  setStatus(payload.ok ? "idle" : "error", payload.ok ? "空闲" : "失败", payload.message || "请求已完成");
-  elements.assistantMessage.textContent = payload.message || "请求已完成";
-  if (speak) {
-    speakMessage(payload.message || "");
-  }
-  if (shouldClearSelection) {
-    clearSelection();
-  }
-  render();
-}
-
-function setStatus(kind, label, text) {
+function setStatus(kind, label, summary) {
   elements.statusBadge.className = `badge ${kind}`;
   elements.statusBadge.textContent = label;
-  elements.statusText.textContent = text || label;
+  elements.statusText.textContent = summary || label;
 }
 
 function currentMode() {
   return appState.snapshot?.activeMode === "image" ? "image" : "draw";
 }
 
+function getSizePayload() {
+  const preferences = appState.snapshot?.preferences || {};
+  return {
+    width: preferences.width || 1000,
+    height: preferences.height || 760,
+  };
+}
+
+function getCurrentCanvasDataUrl() {
+  if (!canvas || !canvas.width || !canvas.height) {
+    return "";
+  }
+
+  try {
+    return canvas.toDataURL("image/png");
+  } catch (error) {
+    console.warn("Failed to export canvas image", error);
+    return "";
+  }
+}
+
+function downloadDataUrl(dataUrl, filename) {
+  if (!dataUrl) {
+    return;
+  }
+
+  const link = document.createElement("a");
+  link.href = dataUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function requestJson(url, options = {}) {
+  const response = await fetch(url, options);
+  const payload = await response.json();
+
+  if (!response.ok) {
+    throw new Error(payload?.message || `Request failed: ${response.status}`);
+  }
+
+  return payload;
+}
+
+async function postJson(url, body) {
+  return requestJson(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+}
+
+async function resolveAssistantIntent(prompt) {
+  return postJson("/api/assistant/intent", {
+    prompt,
+    mode: currentMode(),
+    hasCurrentImage: Boolean(appState.snapshot?.imageSession?.currentImage),
+  });
+}
+
+async function executeDrawRequest(prompt) {
+  setStatus("thinking", "处理中", "正在解析绘图指令");
+  const payload = await postJson("/api/draw/command", {
+    prompt,
+    ...getSizePayload(),
+    canvasImage: getCurrentCanvasDataUrl(),
+    documentSummary: appState.snapshot?.drawSession?.documentSummary || null,
+  });
+  applyResponse(payload, { clearSelection: false });
+}
+
+async function executeGenerateImageRequest(prompt) {
+  setStatus("thinking", "处理中", "正在生成图片");
+  const payload = await postJson("/api/image/generate", { prompt, ...getSizePayload() });
+  applyResponse(payload, { clearSelection: true });
+}
+
+async function executeEditImageRequest(prompt) {
+  setStatus("thinking", "处理中", "正在修改当前图片");
+  const payload = await postJson("/api/image/edit", {
+    prompt,
+    ...getSizePayload(),
+    selection: appState.selection,
+  });
+  applyResponse(payload, { clearSelection: true });
+}
+
+async function dispatchAssistantIntent(action, prompt) {
+  if (action === "undo") {
+    await handleUndo();
+    return true;
+  }
+
+  if (action === "redo") {
+    await handleRedo();
+    return true;
+  }
+
+  if (action === "reset") {
+    await handleReset();
+    return true;
+  }
+
+  if (action === "export_image") {
+    openCurrentImage();
+    setStatus("idle", "空闲", "图片已开始导出");
+    return true;
+  }
+
+  if (action === "draw_command") {
+    await executeDrawRequest(prompt);
+    return true;
+  }
+
+  if (action === "image_generate") {
+    await executeGenerateImageRequest(prompt);
+    return true;
+  }
+
+  if (action === "image_edit") {
+    await executeEditImageRequest(prompt);
+    return true;
+  }
+
+  return false;
+}
+
+async function submitPromptWithAssistantIntent() {
+  const prompt = elements.promptInput.value.trim();
+  if (!prompt) {
+    return;
+  }
+
+  appState.lastPrompt = prompt;
+
+  try {
+    setStatus("thinking", "处理中", "正在判断操作类型");
+    const intent = await resolveAssistantIntent(prompt);
+    const handled = await dispatchAssistantIntent(intent.action, prompt);
+    if (!handled) {
+      throw new Error(intent.message || "模型没有返回可执行的操作类型。");
+    }
+  } catch (error) {
+    applyFailure(error, "操作识别或执行失败。");
+  }
+}
+
+async function fetchSession() {
+  const payload = await requestJson("/api/session");
+  appState.snapshot = payload;
+  render();
+}
+
+async function fetchConfig() {
+  const payload = await requestJson("/api/config");
+  appState.config = payload.config || {};
+  appState.presets = payload.presets || [];
+  renderConfigOptions();
+  syncConfigForm();
+}
+
+function applyResponse(payload, options = {}) {
+  const { clearSelection: shouldClearSelection = false } = options;
+  appState.snapshot = payload.state || appState.snapshot;
+
+  if (payload.ok) {
+    setStatus("idle", "空闲", "本地服务已连接");
+  } else {
+    setStatus("error", "失败", "请求处理失败");
+  }
+
+  if (shouldClearSelection) {
+    clearSelection();
+  }
+
+  render();
+}
+
+function applyFailure(error, fallbackMessage) {
+  console.error(error);
+  setStatus("error", "异常", error?.message || fallbackMessage || "无法连接或处理当前请求");
+}
+
+function setModeButtonState(button, active) {
+  button.classList.toggle("active", active);
+  button.classList.toggle("primary", active);
+  button.classList.toggle("ghost", !active);
+}
+
 function render() {
-  if (!appState.snapshot) return;
+  if (!appState.snapshot) {
+    return;
+  }
 
   const mode = currentMode();
   const drawSession = appState.snapshot.drawSession;
   const imageSession = appState.snapshot.imageSession;
 
   elements.modeBadge.textContent = mode === "image" ? "AI 生图" : "AI 绘图";
-  elements.drawModeButton.classList.toggle("active", mode === "draw");
-  elements.imageModeButton.classList.toggle("active", mode === "image");
+  setModeButtonState(elements.drawModeButton, mode === "draw");
+  setModeButtonState(elements.imageModeButton, mode === "image");
+  elements.drawLayout.classList.toggle("hidden", mode !== "draw");
   elements.drawActions.classList.toggle("hidden", mode !== "draw");
   elements.imageActions.classList.toggle("hidden", mode !== "image");
   elements.selectionPanel.classList.toggle("hidden", mode !== "image");
   elements.drawWorkspace.classList.toggle("hidden", mode !== "draw");
+  elements.drawInspector.classList.toggle("hidden", mode !== "draw");
   elements.imageWorkspace.classList.toggle("hidden", mode !== "image");
-  elements.drawChips.classList.toggle("hidden", mode !== "draw");
-  elements.imageChips.classList.toggle("hidden", mode !== "image");
 
   if (mode === "draw") {
     renderDraw(drawSession);
@@ -201,13 +293,12 @@ function render() {
     renderImage(imageSession);
   }
 
-  renderHistory(mode === "draw" ? drawSession.versions : imageSession.images, mode);
   renderSelectionSummary();
 }
 
 function renderDraw(drawSession) {
   const current = drawSession.currentVersion;
-  const document = current?.document;
+  const documentData = current?.document;
   const parserText = current?.parserMeta
     ? current.parserMeta.mode === "ai"
       ? "AI 解析"
@@ -215,20 +306,21 @@ function renderDraw(drawSession) {
     : "等待解析";
 
   elements.workspaceEyebrow.textContent = "Draw Workspace";
-  elements.workspaceTitle.textContent = document?.title || "当前绘图文档";
+  elements.workspaceTitle.textContent = documentData?.title || "当前绘图文档";
   elements.workspaceMeta.textContent = current?.summary || "等待新的绘图指令";
   elements.historyBadge.textContent = `${drawSession.currentIndex + 1} / ${drawSession.historyLength}`;
   elements.parserBadge.textContent = parserText;
   elements.historyCount.textContent = `${drawSession.historyLength} 条记录`;
-  elements.elementCountBadge.textContent = `${document?.elements?.length || 0} 个对象`;
+  elements.elementCountBadge.textContent = `${documentData?.elements?.length || 0} 个对象`;
 
   elements.undoButton.disabled = drawSession.currentIndex <= 0;
   elements.redoButton.disabled = drawSession.currentIndex >= drawSession.historyLength - 1;
-  elements.exportButton.disabled = true;
+  elements.exportButton.disabled = !documentData;
   elements.editButton.disabled = true;
 
-  renderElementList(document?.elements || []);
-  renderCanvas(document);
+  renderElementList(documentData?.elements || []);
+  renderHistory(drawSession.versions, "draw");
+  renderCanvas(documentData);
 }
 
 function renderImage(imageSession) {
@@ -237,10 +329,14 @@ function renderImage(imageSession) {
   elements.workspaceEyebrow.textContent = "Image Workspace";
   elements.workspaceTitle.textContent = "当前图片结果";
   elements.workspaceMeta.textContent = current
-    ? `${current.width} × ${current.height} · ${formatTime(current.createdAt)} · ${current.mode === "edit" ? "编辑版本" : "生成版本"}`
+    ? `${current.width} x ${current.height} · ${formatTime(current.createdAt)} · ${current.mode === "edit" ? "编辑版本" : "生成版本"}`
     : "还没有生成图片";
   elements.historyBadge.textContent = `${current ? imageSession.currentIndex + 1 : 0} / ${imageSession.historyLength}`;
-  elements.parserBadge.textContent = current ? (current.mode === "edit" ? "图片编辑" : "图片生成") : "待生成";
+  elements.parserBadge.textContent = current
+    ? current.mode === "edit"
+      ? "图片编辑"
+      : "图片生成"
+    : "待生成";
   elements.historyCount.textContent = `${imageSession.historyLength} 条记录`;
 
   elements.undoButton.disabled = !current || imageSession.currentIndex <= 0;
@@ -278,7 +374,8 @@ function renderElementList(items) {
         <article class="element-item">
           <strong>${escapeHtml(item.name)}</strong>
           <div class="element-meta">类型：${escapeHtml(item.type)} · 位置：(${Math.round(item.x)}, ${Math.round(item.y)})</div>
-          <div class="element-meta">尺寸：${Math.round(item.width)} × ${Math.round(item.height)} · 填充：${escapeHtml(item.fill)}</div>
+          <div class="element-meta">尺寸：${Math.round(item.width)} x ${Math.round(item.height)} · 填充：${escapeHtml(item.fill || "transparent")}</div>
+          <div class="element-meta">父对象：${escapeHtml(item.parentId || "无")}</div>
         </article>
       `,
     )
@@ -289,8 +386,8 @@ function renderHistory(items, mode) {
   if (!items.length) {
     elements.historyList.innerHTML = `
       <div class="history-item">
-        <strong>还没有历史记录</strong>
-        <p>执行第一条指令后，这里会显示最近的版本轨迹。</p>
+        <strong>还没有记录</strong>
+        <p>执行第一条指令后，这里会显示最近的交互记录。</p>
       </div>
     `;
     return;
@@ -299,42 +396,57 @@ function renderHistory(items, mode) {
   const reversed = items.slice().reverse();
   elements.historyList.innerHTML = reversed
     .map((item) => {
-      const title = mode === "draw" ? (item.active ? "当前绘图版本" : "绘图版本") : item.mode === "edit" ? "图片编辑版本" : "图片生成版本";
-      const secondary = mode === "draw"
-        ? (item.prompt || item.summary || "绘图更新")
-        : `${item.width} × ${item.height} · ${formatTime(item.createdAt)}`;
-      const tertiary = mode === "draw"
-        ? `${(item.document?.elements || []).length} 个对象 · ${formatTime(item.createdAt)}`
-        : item.prompt;
+      const title =
+        mode === "draw"
+          ? item.active
+            ? "当前绘图版本"
+            : "绘图版本"
+          : item.mode === "edit"
+            ? "图片编辑版本"
+            : "图片生成版本";
+      const secondary =
+        mode === "draw"
+          ? item.prompt || item.summary || "绘图更新"
+          : `${item.width} x ${item.height} · ${formatTime(item.createdAt)}`;
+      const tertiary =
+        mode === "draw"
+          ? `${(item.document?.elements || []).length} 个对象 · ${formatTime(item.createdAt)}`
+          : item.prompt || "无提示词";
 
       return `
         <article class="history-item ${item.active ? "active" : ""}">
           <strong>${escapeHtml(title)}</strong>
           <p>${escapeHtml(secondary)}</p>
-          <p>${escapeHtml(tertiary || "")}</p>
+          <p>${escapeHtml(tertiary)}</p>
         </article>
       `;
     })
     .join("");
 }
 
-function renderCanvas(document) {
-  if (!document) return;
+function renderCanvas(documentData) {
+  if (!documentData) {
+    return;
+  }
 
-  const width = document.canvas?.width || 1000;
-  const height = document.canvas?.height || 760;
+  const width = documentData.canvas?.width || 1000;
+  const height = documentData.canvas?.height || 760;
+
   canvas.width = width;
   canvas.height = height;
-
   context.clearRect(0, 0, width, height);
-  context.fillStyle = document.canvas?.background || "#f6f1e8";
+  context.fillStyle = documentData.canvas?.background || "#f6f1e8";
   context.fillRect(0, 0, width, height);
 
-  const elementsToDraw = Array.isArray(document.elements) ? document.elements : [];
+  const elementsToDraw = Array.isArray(documentData.elements) ? documentData.elements : [];
   elementsToDraw.forEach((item) => drawElement(item));
 }
 
 function drawElement(item) {
+  if (item.type === "group") {
+    return;
+  }
+
   context.save();
   context.globalAlpha = item.opacity ?? 1;
   context.translate(item.x, item.y);
@@ -350,19 +462,18 @@ function drawElement(item) {
       context.beginPath();
       context.rect(0, 0, item.width, item.height);
       context.fill();
-      if (item.strokeWidth > 0) context.stroke();
+      if (item.strokeWidth > 0) {
+        context.stroke();
+      }
       break;
     case "circle":
-      context.beginPath();
-      context.ellipse(item.width / 2, item.height / 2, item.width / 2, item.height / 2, 0, 0, Math.PI * 2);
-      context.fill();
-      if (item.strokeWidth > 0) context.stroke();
-      break;
     case "ellipse":
       context.beginPath();
       context.ellipse(item.width / 2, item.height / 2, item.width / 2, item.height / 2, 0, 0, Math.PI * 2);
       context.fill();
-      if (item.strokeWidth > 0) context.stroke();
+      if (item.strokeWidth > 0) {
+        context.stroke();
+      }
       break;
     case "triangle":
       context.beginPath();
@@ -371,7 +482,26 @@ function drawElement(item) {
       context.lineTo(item.width, item.height);
       context.closePath();
       context.fill();
-      if (item.strokeWidth > 0) context.stroke();
+      if (item.strokeWidth > 0) {
+        context.stroke();
+      }
+      break;
+    case "diamond":
+      drawPolygonPath([
+        [item.width / 2, 0],
+        [item.width, item.height / 2],
+        [item.width / 2, item.height],
+        [0, item.height / 2],
+      ]);
+      break;
+    case "pentagon":
+      drawRegularPolygonPath(5, item.width, item.height, -Math.PI / 2);
+      break;
+    case "hexagon":
+      drawRegularPolygonPath(6, item.width, item.height, Math.PI / 6);
+      break;
+    case "star":
+      drawStarPath(item.width, item.height);
       break;
     case "line":
       context.beginPath();
@@ -391,6 +521,54 @@ function drawElement(item) {
   context.restore();
 }
 
+function drawPolygonPath(points) {
+  if (!points.length) {
+    return;
+  }
+
+  context.beginPath();
+  context.moveTo(points[0][0], points[0][1]);
+  for (let index = 1; index < points.length; index += 1) {
+    context.lineTo(points[index][0], points[index][1]);
+  }
+  context.closePath();
+  context.fill();
+  if (context.lineWidth > 0) {
+    context.stroke();
+  }
+}
+
+function drawRegularPolygonPath(sides, width, height, rotation = -Math.PI / 2) {
+  const cx = width / 2;
+  const cy = height / 2;
+  const rx = width / 2;
+  const ry = height / 2;
+  const points = [];
+
+  for (let index = 0; index < sides; index += 1) {
+    const angle = rotation + (Math.PI * 2 * index) / sides;
+    points.push([cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry]);
+  }
+
+  drawPolygonPath(points);
+}
+
+function drawStarPath(width, height) {
+  const cx = width / 2;
+  const cy = height / 2;
+  const outer = Math.min(width, height) / 2;
+  const inner = outer * 0.45;
+  const points = [];
+
+  for (let index = 0; index < 10; index += 1) {
+    const angle = -Math.PI / 2 + (Math.PI * index) / 5;
+    const radius = index % 2 === 0 ? outer : inner;
+    points.push([cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius]);
+  }
+
+  drawPolygonPath(points);
+}
+
 function renderSelectionSummary() {
   if (!appState.selection) {
     elements.selectionSummary.textContent = "未选择区域";
@@ -398,7 +576,7 @@ function renderSelectionSummary() {
   }
 
   const { x, y, width, height } = appState.selection;
-  elements.selectionSummary.textContent = `${Math.round(x)}, ${Math.round(y)} · ${Math.round(width)} × ${Math.round(height)}`;
+  elements.selectionSummary.textContent = `${Math.round(x)}, ${Math.round(y)} · ${Math.round(width)} x ${Math.round(height)}`;
 }
 
 function clearSelection() {
@@ -423,7 +601,10 @@ function updateSelectionOverlay(selection) {
 function pointerToImagePoint(event) {
   const rect = elements.imageViewport.getBoundingClientRect();
   const current = appState.snapshot?.imageSession?.currentImage;
-  if (!current) return null;
+
+  if (!current) {
+    return null;
+  }
 
   const viewX = event.clientX - rect.left;
   const viewY = event.clientY - rect.top;
@@ -444,16 +625,23 @@ function beginSelection(event) {
   }
 
   const point = pointerToImagePoint(event);
-  if (!point) return;
+  if (!point) {
+    return;
+  }
 
   appState.dragStart = point;
   clearSelection();
 }
 
 function moveSelection(event) {
-  if (!appState.dragStart || currentMode() !== "image") return;
+  if (!appState.dragStart || currentMode() !== "image") {
+    return;
+  }
+
   const point = pointerToImagePoint(event);
-  if (!point) return;
+  if (!point) {
+    return;
+  }
 
   const left = Math.min(appState.dragStart.viewX, point.viewX);
   const top = Math.min(appState.dragStart.viewY, point.viewY);
@@ -461,13 +649,13 @@ function moveSelection(event) {
   const height = Math.abs(point.viewY - appState.dragStart.viewY);
 
   updateSelectionOverlay({ left, top, width, height });
-
   appState.selection = {
     x: Math.min(appState.dragStart.imageX, point.imageX),
     y: Math.min(appState.dragStart.imageY, point.imageY),
     width: Math.abs(point.imageX - appState.dragStart.imageX),
     height: Math.abs(point.imageY - appState.dragStart.imageY),
   };
+
   renderSelectionSummary();
 }
 
@@ -484,19 +672,45 @@ function endSelection() {
   appState.dragStart = null;
 }
 
-function speakMessage(message) {
-  if (!("speechSynthesis" in window) || !message) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(message);
-  utterance.lang = "zh-CN";
-  window.speechSynthesis.speak(utterance);
+function clearAutoSubmit() {
+  if (appState.autoSubmitTimer) {
+    window.clearTimeout(appState.autoSubmitTimer);
+    appState.autoSubmitTimer = null;
+  }
+}
+
+function scheduleAutoSubmit() {
+  clearAutoSubmit();
+  appState.autoSubmitTimer = window.setTimeout(() => {
+    if (appState.isListening) {
+      stopRecognition();
+    }
+  }, 3000);
+}
+
+function updateMicButton() {
+  if (appState.isListening) {
+    elements.micButton.textContent = "停止语音";
+    elements.micButton.className = "button danger";
+  } else {
+    elements.micButton.textContent = "开始语音";
+    elements.micButton.className = "button secondary";
+  }
+}
+
+function toggleRecognition() {
+  if (appState.isListening) {
+    stopRecognition();
+  } else {
+    startRecognition();
+  }
 }
 
 function startRecognition() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
   if (!SpeechRecognition) {
     setStatus("error", "不支持", "当前浏览器不支持语音识别");
-    elements.assistantMessage.textContent = "当前浏览器不支持语音识别，你仍然可以直接输入文字。";
     return;
   }
 
@@ -507,27 +721,40 @@ function startRecognition() {
     recognition.interimResults = true;
 
     recognition.onstart = () => {
-      setStatus("listening", "监听中", "正在听你说话...");
+      appState.isListening = true;
+      updateMicButton();
+      scheduleAutoSubmit();
+      setStatus("listening", "监听中", "正在等待语音输入");
     };
 
     recognition.onresult = (event) => {
       const transcript = Array.from(event.results)
         .map((result) => result[0].transcript)
         .join("");
-      elements.transcriptBox.textContent = transcript;
       elements.promptInput.value = transcript;
-      const lastResult = event.results[event.results.length - 1];
-      if (lastResult.isFinal) {
-        appState.lastPrompt = transcript;
-      }
+      appState.lastPrompt = transcript;
+      scheduleAutoSubmit();
     };
 
     recognition.onerror = (event) => {
-      setStatus("error", "失败", `语音识别失败：${event.error || "未知错误"}`);
+      appState.isListening = false;
+      updateMicButton();
+      clearAutoSubmit();
+      setStatus("error", "失败", "语音识别失败");
     };
 
     recognition.onend = () => {
-      setStatus("idle", "空闲", "语音监听已结束");
+      appState.isListening = false;
+      updateMicButton();
+      clearAutoSubmit();
+
+      const prompt = elements.promptInput.value.trim();
+      if (!prompt) {
+        setStatus("idle", "空闲", "本地服务已连接");
+        return;
+      }
+
+      submitPromptWithAssistantIntent();
     };
 
     appState.recognition = recognition;
@@ -537,16 +764,138 @@ function startRecognition() {
 }
 
 function stopRecognition() {
+  clearAutoSubmit();
   if (appState.recognition) {
     appState.recognition.stop();
   }
-  setStatus("idle", "空闲", "语音监听已停止");
+}
+
+async function changeMode(mode) {
+  try {
+    setStatus("thinking", "处理中", "正在切换工作模式");
+    const payload = await postJson("/api/mode", { mode });
+    applyResponse(payload, { clearSelection: false });
+  } catch (error) {
+    applyFailure(error, "模式切换失败。");
+  }
+}
+
+async function handleDrawCommand() {
+  await submitPromptWithAssistantIntent();
+}
+
+async function handleGenerateImage() {
+  await submitPromptWithAssistantIntent();
+}
+
+async function handleEditImage() {
+  await submitPromptWithAssistantIntent();
+}
+
+async function handleUndo() {
+  try {
+    const payload = await postJson("/api/undo", { mode: currentMode() });
+    applyResponse(payload, { clearSelection: currentMode() === "image" });
+  } catch (error) {
+    applyFailure(error, "撤销失败。");
+  }
+}
+
+async function handleRedo() {
+  try {
+    const payload = await postJson("/api/redo", { mode: currentMode() });
+    applyResponse(payload, { clearSelection: currentMode() === "image" });
+  } catch (error) {
+    applyFailure(error, "重做失败。");
+  }
+}
+
+async function handleReset() {
+  try {
+    const payload = await postJson("/api/reset", { mode: currentMode() });
+    applyResponse(payload, { clearSelection: currentMode() === "image" });
+  } catch (error) {
+    applyFailure(error, "重置失败。");
+  }
 }
 
 function openCurrentImage() {
+  if (currentMode() === "draw") {
+    downloadDataUrl(
+      getCurrentCanvasDataUrl(),
+      `aipainter-draw-${canvas.width || 1000}x${canvas.height || 760}.png`,
+    );
+    return;
+  }
+
   const image = appState.snapshot?.imageSession?.currentImage;
-  if (!image?.imageUrl) return;
-  window.open(image.imageUrl, "_blank", "noopener,noreferrer");
+  if (!image?.imageUrl) {
+    return;
+  }
+
+  downloadDataUrl(image.imageUrl, `aipainter-${image.mode || "image"}-${image.width || 1000}x${image.height || 760}.png`);
+}
+
+function openConfigModal() {
+  elements.configModal.classList.remove("hidden");
+  elements.configModal.setAttribute("aria-hidden", "false");
+}
+
+function closeConfigModal() {
+  elements.configModal.classList.add("hidden");
+  elements.configModal.setAttribute("aria-hidden", "true");
+}
+
+function renderConfigOptions() {
+  elements.providerSelect.innerHTML = appState.presets
+    .map((preset) => `<option value="${escapeHtml(preset.key)}">${escapeHtml(preset.label)}</option>`)
+    .join("");
+}
+
+function syncConfigForm() {
+  const config = appState.config || {};
+  elements.providerSelect.value = config.provider || "alibaba";
+  elements.chatBaseURLInput.value = config.chatBaseURL || "";
+  elements.chatModelInput.value = config.chatModel || "";
+  elements.imageModelInput.value = config.imageModel || "";
+  elements.imageGenerationURLInput.value = config.imageGenerationURL || "";
+  elements.apiKeyInput.value = config.apiKey || "";
+}
+
+function buildConfigPayload() {
+  return {
+    provider: elements.providerSelect.value,
+    chatBaseURL: elements.chatBaseURLInput.value.trim(),
+    chatModel: elements.chatModelInput.value.trim(),
+    imageModel: elements.imageModelInput.value.trim(),
+    imageGenerationURL: elements.imageGenerationURLInput.value.trim(),
+    apiKey: elements.apiKeyInput.value.trim(),
+  };
+}
+
+function applyPresetDefaults() {
+  const selected = appState.presets.find((preset) => preset.key === elements.providerSelect.value);
+  if (!selected) {
+    return;
+  }
+
+  const defaults = selected.defaults || {};
+  elements.chatBaseURLInput.value = defaults.chatBaseURL || "";
+  elements.chatModelInput.value = defaults.chatModel || "";
+  elements.imageModelInput.value = defaults.imageModel || "";
+  elements.imageGenerationURLInput.value = defaults.imageGenerationURL || "";
+}
+
+async function saveConfig() {
+  try {
+    const payload = await postJson("/api/config", buildConfigPayload());
+    appState.config = payload.config || appState.config;
+    syncConfigForm();
+    setStatus("idle", "空闲", "模型配置已保存");
+    closeConfigModal();
+  } catch (error) {
+    applyFailure(error, "配置保存失败。");
+  }
 }
 
 function formatTime(timestamp) {
@@ -573,13 +922,18 @@ elements.undoButton.addEventListener("click", handleUndo);
 elements.redoButton.addEventListener("click", handleRedo);
 elements.resetButton.addEventListener("click", handleReset);
 elements.exportButton.addEventListener("click", openCurrentImage);
-elements.micButton.addEventListener("click", startRecognition);
-elements.stopButton.addEventListener("click", stopRecognition);
+elements.micButton.addEventListener("click", toggleRecognition);
 elements.clearSelectionButton.addEventListener("click", clearSelection);
 elements.toggleSelectionButton.addEventListener("click", () => {
   appState.selectionEnabled = !appState.selectionEnabled;
   elements.toggleSelectionButton.textContent = appState.selectionEnabled ? "关闭框选" : "开启框选";
 });
+elements.configButton.addEventListener("click", openConfigModal);
+elements.closeConfigButton.addEventListener("click", closeConfigModal);
+elements.configBackdrop.addEventListener("click", closeConfigModal);
+elements.applyPresetButton.addEventListener("click", applyPresetDefaults);
+elements.saveConfigButton.addEventListener("click", saveConfig);
+elements.providerSelect.addEventListener("change", applyPresetDefaults);
 elements.promptInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
     if (currentMode() === "image") {
@@ -594,18 +948,6 @@ elements.promptInput.addEventListener("keydown", (event) => {
   }
 });
 
-document.querySelectorAll(".draw-chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    elements.promptInput.value = chip.dataset.prompt || "";
-  });
-});
-
-document.querySelectorAll(".image-chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    elements.promptInput.value = chip.dataset.prompt || "";
-  });
-});
-
 elements.imageViewport.addEventListener("pointerdown", beginSelection);
 elements.imageViewport.addEventListener("pointermove", moveSelection);
 elements.imageViewport.addEventListener("pointerup", endSelection);
@@ -615,7 +957,12 @@ elements.imageViewport.addEventListener("pointerleave", () => {
   }
 });
 
-fetchSession().catch(() => {
-  setStatus("error", "异常", "无法连接本地服务");
-  elements.assistantMessage.textContent = "无法连接本地服务，请确认后端已经启动。";
-});
+updateMicButton();
+
+Promise.all([fetchSession(), fetchConfig()])
+  .then(() => {
+    setStatus("idle", "空闲", "本地服务已连接");
+  })
+  .catch((error) => {
+    applyFailure(error, "无法连接本地服务，请确认后端已经启动。");
+  });

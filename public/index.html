@@ -1,25 +1,29 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AI 语音绘图工具</title>
+    <title>AIPainter</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar">
         <section class="panel hero-card">
-          <p class="eyebrow">Contest Prototype</p>
-          <h1>AI 语音绘图工具</h1>
-          <p class="subcopy">同时支持 AI 绘图和 AI 生图。AI 绘图使用对象化命令驱动画布，AI 生图直接调用模型生成图片。</p>
+          <div class="row split hero-topbar">
+            <div class="hero-copy">
+              <p class="eyebrow">Contest Prototype</p>
+              <h1 class="brand-title">AIPainter</h1>
+            </div>
+            <button id="configButton" class="config-button">模型配置</button>
+          </div>
         </section>
 
         <section class="panel">
           <div class="row split">
             <div>
               <h2>工作模式</h2>
-              <p class="muted">在绘图与生图之间切换</p>
+              <p class="muted">在 AI 绘图和 AI 生图之间切换</p>
             </div>
             <span id="modeBadge" class="badge">AI 绘图</span>
           </div>
@@ -33,40 +37,25 @@
           <div class="row split">
             <div>
               <h2>系统状态</h2>
-              <p id="statusText" class="muted">准备就绪</p>
+              <p id="statusText" class="muted">本地服务已连接</p>
             </div>
             <span id="statusBadge" class="badge idle">空闲</span>
           </div>
-          <p id="assistantMessage" class="assistant-message">可以先说“添加一个蓝色圆形”，或者切到 AI 生图模式生成一张图片。</p>
           <div class="button-row">
             <button id="micButton" class="button secondary">开始语音</button>
-            <button id="stopButton" class="button ghost">停止</button>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="row split">
-            <h2>尺寸设置</h2>
-            <span class="badge soft">默认 1000 × 760</span>
-          </div>
-          <div class="size-grid">
-            <label>
-              <span>宽度</span>
-              <input id="widthInput" type="number" min="256" max="2048" step="1" value="1000" />
-            </label>
-            <label>
-              <span>高度</span>
-              <input id="heightInput" type="number" min="256" max="2048" step="1" value="760" />
-            </label>
           </div>
         </section>
 
         <section class="panel">
           <div class="row split">
             <h2>输入指令</h2>
-            <button id="retryButton" class="text-button">重发上一条</button>
+            <button id="retryButton" class="text-button">重填上一条</button>
           </div>
-          <textarea id="promptInput" class="prompt-input" placeholder="例如：添加一个蓝色圆形元素。或者：把矩形元素从 (120,180) 移动到 (400,260)。"></textarea>
+          <textarea
+            id="promptInput"
+            class="prompt-input"
+            placeholder="例如：添加一个蓝色圆形元素。或者：把矩形元素从 (120, 180) 移动到 (400, 260)。"
+          ></textarea>
           <div id="drawActions" class="button-stack">
             <button id="drawCommandButton" class="button primary">执行绘图指令</button>
           </div>
@@ -81,26 +70,10 @@
             <h2>选区编辑</h2>
             <span id="selectionSummary" class="badge soft">未选择区域</span>
           </div>
-          <p class="muted">在 AI 生图模式下，可以拖拽框选后再提交修改指令。</p>
+          <p class="muted">在 AI 生图模式下，可以拖拽框选局部区域后再提交修改指令。</p>
           <div class="button-row">
             <button id="clearSelectionButton" class="button ghost">清除选区</button>
             <button id="toggleSelectionButton" class="button secondary">关闭框选</button>
-          </div>
-        </section>
-
-        <section class="panel">
-          <h2>快捷示例</h2>
-          <div id="drawChips" class="chip-list">
-            <button class="chip draw-chip" data-prompt="添加一个蓝色圆形元素，放在 (220,180)。">添加圆形</button>
-            <button class="chip draw-chip" data-prompt="添加一个橙色矩形元素，放在 (360,260)，宽 220 高 140。">添加矩形</button>
-            <button class="chip draw-chip" data-prompt="把圆形元素水平拉伸 30%。">水平拉伸</button>
-            <button class="chip draw-chip" data-prompt="把矩形元素填充成绿色。">修改颜色</button>
-          </div>
-          <div id="imageChips" class="chip-list hidden">
-            <button class="chip image-chip" data-prompt="生成一张赛博朋克城市夜景，雨后路面反光明显。">未来城市</button>
-            <button class="chip image-chip" data-prompt="生成一张海边日落插画，带有木栈道和晚霞。">海边日落</button>
-            <button class="chip image-chip" data-prompt="保留主体不变，只把右上角天空加上更厚的云层。">局部补云</button>
-            <button class="chip image-chip" data-prompt="保留当前主体，只把左下角改成花海。">局部换景</button>
           </div>
         </section>
 
@@ -110,16 +83,8 @@
             <button id="undoButton" class="button ghost">撤销</button>
             <button id="redoButton" class="button ghost">重做</button>
             <button id="resetButton" class="button ghost">重置当前模式</button>
-            <button id="exportButton" class="button primary">打开图片原图</button>
+            <button id="exportButton" class="button primary">导出图片</button>
           </div>
-        </section>
-
-        <section class="panel">
-          <div class="row split">
-            <h2>语音转写</h2>
-            <span class="badge soft">Speech Trace</span>
-          </div>
-          <div id="transcriptBox" class="transcript-box">等待语音输入...</div>
         </section>
       </aside>
 
@@ -128,7 +93,7 @@
           <div>
             <p id="workspaceEyebrow" class="eyebrow">Draw Workspace</p>
             <h2 id="workspaceTitle">当前绘图文档</h2>
-            <p id="workspaceMeta" class="muted">等待新的绘图指令</p>
+            <p id="workspaceMeta" class="muted no-wrap">等待新的绘图指令</p>
           </div>
           <div class="header-badges">
             <span id="historyBadge" class="badge soft">1 / 1</span>
@@ -136,16 +101,27 @@
           </div>
         </section>
 
-        <section id="drawWorkspace" class="workspace-grid">
-          <section class="panel canvas-panel">
+        <section id="drawLayout" class="content-grid">
+          <section id="drawWorkspace" class="panel canvas-panel">
             <canvas id="drawCanvas" width="1000" height="760"></canvas>
           </section>
-          <section class="panel inspector-panel">
-            <div class="row split">
-              <h2>对象列表</h2>
-              <span id="elementCountBadge" class="badge soft">0 个对象</span>
-            </div>
-            <div id="elementList" class="element-list"></div>
+
+          <section id="drawInspector" class="panel side-inspector">
+            <section class="panel inner-panel">
+              <div class="row split">
+                <h2>对象列表</h2>
+                <span id="elementCountBadge" class="badge soft">0 个对象</span>
+              </div>
+              <div id="elementList" class="scroll-box"></div>
+            </section>
+
+            <section class="panel inner-panel timeline-panel">
+              <div class="row split">
+                <h2>对话列表</h2>
+                <span id="historyCount" class="badge soft">1 条记录</span>
+              </div>
+              <div id="historyList" class="scroll-box"></div>
+            </section>
           </section>
         </section>
 
@@ -161,15 +137,53 @@
             </div>
           </section>
         </section>
-
-        <section class="panel timeline-panel">
-          <div class="row split">
-            <h2>最近历史</h2>
-            <span id="historyCount" class="badge soft">1 条记录</span>
-          </div>
-          <div id="historyList" class="history-list"></div>
-        </section>
       </main>
+    </div>
+
+    <div id="configModal" class="modal hidden" aria-hidden="true">
+      <div id="configBackdrop" class="modal-backdrop"></div>
+      <section class="modal-panel panel">
+        <div class="row split">
+          <div>
+            <p class="eyebrow">Runtime Config</p>
+            <h2>模型与接口配置</h2>
+            <p class="muted">在这里填写 API Key、Base URL、聊天模型和生图模型，保存后立即生效。</p>
+          </div>
+          <button id="closeConfigButton" class="button ghost compact">关闭</button>
+        </div>
+
+        <div class="config-grid">
+          <label>
+            <span>服务预设</span>
+            <select id="providerSelect"></select>
+          </label>
+          <label>
+            <span>聊天 Base URL</span>
+            <input id="chatBaseURLInput" type="text" placeholder="https://..." />
+          </label>
+          <label>
+            <span>聊天模型</span>
+            <input id="chatModelInput" type="text" placeholder="qwen-max" />
+          </label>
+          <label>
+            <span>图片模型</span>
+            <input id="imageModelInput" type="text" placeholder="wan2.7-image-pro" />
+          </label>
+          <label class="config-span-2">
+            <span>生图接口地址</span>
+            <input id="imageGenerationURLInput" type="text" placeholder="https://..." />
+          </label>
+          <label class="config-span-2">
+            <span>API Key</span>
+            <input id="apiKeyInput" type="password" placeholder="输入你的 Key" />
+          </label>
+        </div>
+
+        <div class="button-row">
+          <button id="applyPresetButton" class="button ghost">恢复预设默认值</button>
+          <button id="saveConfigButton" class="button primary">保存配置</button>
+        </div>
+      </section>
     </div>
 
     <script src="/app.js"></script>

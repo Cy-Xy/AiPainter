@@ -1,4 +1,4 @@
-﻿const express = require("express");
+const express = require("express");
 const path = require("node:path");
 const {
   getSnapshot,
@@ -10,6 +10,8 @@ const {
   redo,
   resetSession,
 } = require("./server/session-store");
+const { getRuntimeConfigPayload, updateRuntimeConfig } = require("./server/runtime-config");
+const { interpretAssistantAction } = require("./server/assistant-intent-service");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -25,13 +27,47 @@ app.get("/api/session", (_request, response) => {
   response.json(getSnapshot());
 });
 
+app.get("/api/config", (_request, response) => {
+  response.json({
+    ok: true,
+    ...getRuntimeConfigPayload(),
+  });
+});
+
+app.post("/api/assistant/intent", async (request, response) => {
+  try {
+    const { prompt, mode, hasCurrentImage } = request.body || {};
+    const result = await interpretAssistantAction({
+      prompt,
+      mode,
+      hasCurrentImage,
+    });
+    response.status(result.ok ? 200 : 400).json(result);
+  } catch (error) {
+    response.status(500).json({
+      ok: false,
+      action: "invalid",
+      message: error.message || "操作识别失败。",
+    });
+  }
+});
+
+app.post("/api/config", (request, response) => {
+  const config = updateRuntimeConfig(request.body || {});
+  response.json({
+    ok: true,
+    message: "运行时配置已更新，新的模型设置会立即生效。",
+    config,
+  });
+});
+
 app.post("/api/mode", (request, response) => {
   response.json(updateMode(request.body?.mode));
 });
 
 app.post("/api/draw/command", async (request, response) => {
   try {
-    const { prompt, width, height } = request.body || {};
+    const { prompt, width, height, canvasImage, documentSummary } = request.body || {};
     if (!String(prompt || "").trim()) {
       response.status(400).json({
         ok: false,
@@ -41,7 +77,7 @@ app.post("/api/draw/command", async (request, response) => {
       return;
     }
 
-    const result = await executeDrawCommand({ prompt, width, height });
+    const result = await executeDrawCommand({ prompt, width, height, canvasImage, documentSummary });
     response.status(result.ok ? 200 : 400).json(result);
   } catch (error) {
     response.status(500).json({

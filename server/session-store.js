@@ -282,7 +282,7 @@ async function editImage({ prompt, width, height, selection }) {
   };
 }
 
-async function executeDrawCommand({ prompt, width, height }) {
+async function executeDrawCommand({ prompt, width, height, canvasImage, documentSummary }) {
   setActiveMode("draw");
   setPreferences(width, height);
 
@@ -295,6 +295,8 @@ async function executeDrawCommand({ prompt, width, height }) {
     document: workingDocument,
     width: state.preferences.width,
     height: state.preferences.height,
+    canvasImage,
+    documentSummary,
   });
 
   if (!parsedCommands.length) {

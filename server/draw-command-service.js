@@ -1,28 +1,335 @@
-﻿const OpenAI = require("openai");
-const { loadAiConfig, CONFIG_FILE } = require("./config-loader");
+const OpenAI = require("openai");
 const { summarizeDocument } = require("./drawing-engine");
+const { getRuntimeConfig } = require("./runtime-config");
+
+const SUPPORTED_DRAW_TYPES = [
+  "rect",
+  "circle",
+  "ellipse",
+  "triangle",
+  "line",
+  "text",
+  "star",
+  "diamond",
+  "pentagon",
+  "hexagon",
+  "group",
+];
 
 function buildDrawCommandSystemPrompt() {
   return [
-    "You are a command planner for an AI drawing tool that works like a primitive vector editor.",
+    "You are a command planner for an AI drawing tool that behaves like a primitive vector editor.",
     "Return JSON only. No markdown.",
-    'The top-level object must be {"commands": [...], "message": "..."}.',
-    "Supported command types are: reset_document, set_background, create_element, update_element, move_element, stretch_element, delete_element, undo, redo, reset.",
-    "For create_element, provide an element object with name, type, x, y, width, height, fill, stroke, strokeWidth, opacity.",
-    "Supported element types are: rect, circle, ellipse, triangle, line, text.",
-    "For text elements, also provide text and fontSize.",
-    "For update_element, provide target and changes.",
-    "Target should prefer an existing element id or name from the current document summary when possible.",
-    "For move_element, use target and to:{x,y}.",
-    "For stretch_element, use target, axis:'x' or 'y', and percent.",
-    "If the user wants a brand new drawing or complete replacement, start with reset_document and then create multiple elements.",
-    "If the user asks to undo, redo, or reset, return only that single command.",
-    "Prefer concrete, drawable plans built from primitive shapes instead of abstract descriptions.",
-    "Use the current canvas width and height provided in the input.",
+    'The top-level object must be {"commands":[...],"message":"...","unsupported":false}.',
+    "Supported command types are: reset_document, set_background, create_element, create_group, update_element, move_element, stretch_element, delete_element, delete_elements, invalid_operation, undo, redo, reset.",
+    `Supported element types are: ${SUPPORTED_DRAW_TYPES.join(", ")}.`,
+    "Prefer direct element-level commands for create, move, recolor, resize, replace, and delete.",
+    "Use the current canvas image and the current element JSON summary together.",
+    "For update_element provide target and changes.",
+    "For move_element provide target and either delta or to.",
+    "Every command must have a type.",
   ].join(" ");
 }
 
-async function parseDrawCommandsWithAi({ prompt, document, width, height }) {
+function buildRepairSystemPrompt() {
+  return [
+    "You repair invalid JSON drawing commands for a primitive vector editor.",
+    "Return JSON only. No markdown.",
+    'The top-level object must be {"commands":[...],"message":"...","unsupported":false}.',
+    "Every command must have a type.",
+    `Created or changed element types must be one of: ${SUPPORTED_DRAW_TYPES.filter((item) => item !== "group").join(", ")}.`,
+    "Keep targets precise.",
+  ].join(" ");
+}
+
+function isSupportedPrimitiveType(value) {
+  return SUPPORTED_DRAW_TYPES.includes(String(value || "").trim());
+}
+
+function validateAiCommands(commands) {
+  if (!Array.isArray(commands) || !commands.length) {
+    return { ok: false, reason: "empty" };
+  }
+
+  for (const command of commands) {
+    if (!command || typeof command !== "object") {
+      return { ok: false, reason: "non-object-command" };
+    }
+    if (!command.type || typeof command.type !== "string") {
+      return { ok: false, reason: "missing-command-type" };
+    }
+    if (command.type === "create_element") {
+      const element = command.element || command;
+      const type = element.type || element.elementType || element.shape || element.kind;
+      if (!isSupportedPrimitiveType(type) || type === "group") {
+        return { ok: false, reason: "invalid-create-element" };
+      }
+    }
+  }
+
+  return { ok: true, reason: null };
+}
+
+function normalizeAiCommands(commands) {
+  if (!Array.isArray(commands)) {
+    return [];
+  }
+
+  return commands
+    .map((command) => normalizeAiCommand(command))
+    .filter(Boolean);
+}
+
+function normalizeAiCommand(command) {
+  if (!command || typeof command !== "object") {
+    return null;
+  }
+
+  const type = String(command.type || "").trim();
+  if (!type) {
+    return null;
+  }
+
+  if (type === "create_element") {
+    const element = normalizeCreateElementPayload(command.element || command);
+    return { ...command, type, element };
+  }
+
+  if (type === "update_element") {
+    const target = normalizeTargetPayload(command.target);
+    const changes = normalizeChangesPayload(command.changes || command);
+    return { ...command, type, target, changes };
+  }
+
+  if (type === "move_element") {
+    const target = normalizeTargetPayload(command.target);
+    const move = normalizeMovePayload(command);
+    return { ...command, type, target, ...move };
+  }
+
+  if (type === "delete_element" || type === "delete_elements") {
+    return { ...command, target: normalizeTargetPayload(command.target) };
+  }
+
+  return { ...command, type, target: normalizeTargetPayload(command.target) };
+}
+
+function normalizeCreateElementPayload(element) {
+  if (!element || typeof element !== "object") {
+    return element;
+  }
+
+  const normalized = { ...element };
+  if (normalized.type == null) {
+    normalized.type = normalized.elementType || normalized.shape || normalized.kind;
+  }
+  normalized.type = normalizePrimitiveType(normalized.type);
+  if (normalized.fill == null) {
+    normalized.fill = normalized.color || normalized.fillColor || normalized.colour || normalized.backgroundColor || normalized.background_color;
+  }
+  if (normalized.stroke == null) {
+    normalized.stroke = normalized.borderColor || normalized.border_color;
+  }
+  return normalized;
+}
+
+function normalizeTargetPayload(target) {
+  if (target == null) {
+    return target;
+  }
+
+  if (typeof target === "string") {
+    return { name: target };
+  }
+
+  if (typeof target !== "object") {
+    return target;
+  }
+
+  const normalized = { ...target };
+  if (normalized.type == null) {
+    normalized.type = normalized.elementType || normalized.shape || normalized.kind;
+  }
+  normalized.type = normalizePrimitiveType(normalized.type);
+  if (normalized.fill == null) {
+    normalized.fill = normalized.color || normalized.fillColor || normalized.colour;
+  }
+  if (normalized.stroke == null) {
+    normalized.stroke = normalized.borderColor || normalized.border_color;
+  }
+  if (normalized.latest == null && normalized.recent != null) {
+    normalized.latest = Boolean(normalized.recent);
+  }
+  return normalized;
+}
+
+function normalizeChangesPayload(changes) {
+  if (!changes || typeof changes !== "object") {
+    return {};
+  }
+
+  const normalized = { ...changes };
+  if (normalized.fill == null) {
+    normalized.fill = normalized.color || normalized.fillColor || normalized.colour || normalized.backgroundColor || normalized.background_color;
+  }
+  if (normalized.type == null) {
+    normalized.type = normalized.elementType || normalized.shape || normalized.kind;
+  }
+  normalized.type = normalizePrimitiveType(normalized.type);
+  if (normalized.stroke == null) {
+    normalized.stroke = normalized.borderColor || normalized.border_color;
+  }
+  return normalized;
+}
+
+function normalizeMovePayload(command) {
+  if (!command || typeof command !== "object") {
+    return {};
+  }
+
+  const directTarget = command.to || command.position || command.location || command.destination;
+  const delta = command.delta || command.offset || command.translation;
+  const normalized = {};
+
+  if (directTarget && typeof directTarget === "object") {
+    normalized.to = {
+      x: directTarget.x ?? directTarget.left ?? directTarget.cx ?? command.x,
+      y: directTarget.y ?? directTarget.top ?? directTarget.cy ?? command.y,
+    };
+  } else if (command.x !== undefined || command.y !== undefined) {
+    normalized.to = {
+      x: command.x,
+      y: command.y,
+    };
+  }
+
+  if (delta && typeof delta === "object") {
+    normalized.delta = {
+      x: delta.x ?? delta.dx ?? delta.offsetX ?? 0,
+      y: delta.y ?? delta.dy ?? delta.offsetY ?? 0,
+    };
+  } else if (command.dx !== undefined || command.dy !== undefined) {
+    normalized.delta = {
+      x: command.dx ?? 0,
+      y: command.dy ?? 0,
+    };
+  }
+
+  if (!normalized.to && !normalized.delta && command.direction) {
+    normalized.delta = directionToDelta(command.direction, command.distance ?? command.step ?? 40);
+  }
+
+  if (command.relativeTo || command.reference || command.anchor) {
+    normalized.relativeTo = normalizeTargetPayload(command.relativeTo || command.reference || command.anchor);
+    normalized.placement = String(command.placement || command.relation || command.align || command.relativePosition || "");
+  }
+
+  return normalized;
+}
+
+function normalizePrimitiveType(type) {
+  const value = String(type || "").trim().toLowerCase();
+  if (!value) {
+    return type;
+  }
+
+  const aliasMap = {
+    矩形: "rect",
+    rectangle: "rect",
+    square: "rect",
+    box: "rect",
+    rounded_rectangle: "rect",
+    roundedrectangle: "rect",
+    圆形: "circle",
+    circular: "circle",
+    椭圆: "ellipse",
+    oval: "ellipse",
+    三角形: "triangle",
+    线条: "line",
+    文本: "text",
+    五角星: "star",
+    five_pointed_star: "star",
+    fivepointedstar: "star",
+    star_shape: "star",
+    菱形: "diamond",
+    rhombus: "diamond",
+    lozenge: "diamond",
+    五边形: "pentagon",
+    pentagram: "star",
+    polygon5: "pentagon",
+    六边形: "hexagon",
+    polygon6: "hexagon",
+  };
+
+  return aliasMap[value] || value;
+}
+
+function directionToDelta(direction, distance) {
+  const value = Number.isFinite(Number(distance)) ? Number(distance) : 40;
+  const text = String(direction || "").toLowerCase();
+  if (text.includes("left") || text.includes("左")) return { x: -value, y: 0 };
+  if (text.includes("right") || text.includes("右")) return { x: value, y: 0 };
+  if (text.includes("up") || text.includes("上")) return { x: 0, y: -value };
+  return { x: 0, y: value };
+}
+
+function buildUserMessagePayload({ prompt, width, height, document, documentSummary, previousPayload, canvasImage }) {
+  const payload = {
+    prompt,
+    canvas: { width, height },
+    currentDocument: documentSummary || summarizeDocument(document),
+    previousPayload: previousPayload || null,
+  };
+
+  if (!canvasImage) {
+    return JSON.stringify(payload);
+  }
+
+  return [
+    {
+      type: "text",
+      text: [
+        "Analyze the current canvas image together with the currentDocument JSON summary.",
+        "Prefer the JSON summary when identifying elements, and use the image as visual support.",
+        JSON.stringify(payload),
+      ].join("\n"),
+    },
+    {
+      type: "image_url",
+      image_url: {
+        url: canvasImage,
+      },
+    },
+  ];
+}
+
+async function requestAiCommandPayload(client, { systemPrompt, prompt, document, width, height, previousPayload, canvasImage, documentSummary }) {
+  const completion = await client.chat.completions.create({
+    model: getRuntimeConfig().chatModel,
+    temperature: previousPayload ? 0 : 0.2,
+    messages: [
+      { role: "system", content: systemPrompt },
+      {
+        role: "user",
+        content: buildUserMessagePayload({
+          prompt,
+          width,
+          height,
+          document,
+          documentSummary,
+          previousPayload,
+          canvasImage,
+        }),
+      },
+    ],
+    response_format: { type: "json_object" },
+  });
+
+  const content = completion.choices?.[0]?.message?.content || "{}";
+  return JSON.parse(content);
+}
+
+async function parseDrawCommandsWithAi({ prompt, document, width, height, canvasImage, documentSummary }) {
   const cleanedPrompt = String(prompt || "").trim();
   if (!cleanedPrompt) {
     return {
@@ -31,62 +338,84 @@ async function parseDrawCommandsWithAi({ prompt, document, width, height }) {
       provider: "none",
       parsed: [],
       message: "",
+      unsupported: false,
     };
   }
 
-  const loaded = loadAiConfig();
-  const activeProvider = loaded.config.activeProvider;
-  const providerConfig = loaded.config.providers?.[activeProvider];
+  const runtimeConfig = getRuntimeConfig();
+  const activeProvider = runtimeConfig.provider || "alibaba";
 
-  if (
-    !loaded.ready ||
-    !providerConfig ||
-    !providerConfig.enabled ||
-    !providerConfig.apiKey ||
-    String(providerConfig.apiKey).includes("REPLACE_WITH")
-  ) {
-    return {
-      ok: false,
-      mode: "rule",
-      provider: activeProvider || "alibaba",
-      reason: "config-not-ready",
-      detail: `请先在 ${CONFIG_FILE} 中填写可用的阿里云 API Key。`,
-    };
-  }
-
-  const client = new OpenAI({
-    apiKey: providerConfig.apiKey,
-    baseURL: providerConfig.baseURL,
-  });
-
-  const completion = await client.chat.completions.create({
-    model: providerConfig.model,
-    temperature: 0.25,
-    messages: [
-      { role: "system", content: buildDrawCommandSystemPrompt() },
-      {
-        role: "user",
-        content: JSON.stringify({
-          prompt: cleanedPrompt,
-          canvas: { width, height },
-          currentDocument: summarizeDocument(document),
-        }),
-      },
-    ],
-    response_format: { type: "json_object" },
-  });
-
-  const content = completion.choices?.[0]?.message?.content || "{}";
-  const payload = JSON.parse(content);
-  const commands = Array.isArray(payload.commands) ? payload.commands : [];
-
-  if (!commands.length) {
+  if (!runtimeConfig.chatBaseURL || !runtimeConfig.chatModel || !runtimeConfig.apiKey) {
     return {
       ok: false,
       mode: "rule",
       provider: activeProvider,
-      reason: "empty-ai-result",
-      detail: "AI 没有返回可执行的绘图命令。",
+      reason: "config-not-ready",
+      detail: "模型配置尚未完成，已切换到本地安全兜底解析。",
+      unsupported: false,
+    };
+  }
+
+  const client = new OpenAI({
+    apiKey: runtimeConfig.apiKey,
+    baseURL: runtimeConfig.chatBaseURL,
+  });
+
+  const payload = await requestAiCommandPayload(client, {
+    systemPrompt: buildDrawCommandSystemPrompt(),
+    prompt: cleanedPrompt,
+    document,
+    width,
+    height,
+    canvasImage,
+    documentSummary,
+  });
+
+  let commands = normalizeAiCommands(payload.commands);
+  let validation = validateAiCommands(commands);
+
+  if (!validation.ok && commands.length > 0) {
+    const repairedPayload = await requestAiCommandPayload(client, {
+      systemPrompt: buildRepairSystemPrompt(),
+      prompt: cleanedPrompt,
+      document,
+      width,
+      height,
+      previousPayload: payload,
+      canvasImage,
+      documentSummary,
+    });
+    commands = normalizeAiCommands(repairedPayload.commands);
+    validation = validateAiCommands(commands);
+    if (validation.ok) {
+      payload.message = repairedPayload.message || payload.message || "";
+      payload.unsupported = repairedPayload.unsupported === true;
+    }
+  }
+
+  if (!validation.ok) {
+    return {
+      ok: false,
+      mode: "ai",
+      provider: activeProvider,
+      reason: "invalid-ai-commands",
+      detail: "AI 返回了不完整的绘图命令，已切换到本地安全兜底。",
+      parsed: [],
+      message: payload.message || "",
+      unsupported: true,
+    };
+  }
+
+  if (payload.unsupported) {
+    return {
+      ok: false,
+      mode: "ai",
+      provider: activeProvider,
+      reason: "unsupported",
+      detail: payload.message || "当前操作暂时无法安全执行，已切换到本地安全兜底。",
+      parsed: commands,
+      message: payload.message || "",
+      unsupported: true,
     };
   }
 
@@ -96,467 +425,13 @@ async function parseDrawCommandsWithAi({ prompt, document, width, height }) {
     provider: activeProvider,
     parsed: commands,
     message: payload.message || "",
+    unsupported: false,
   };
 }
 
-function parseDrawCommandsWithRules(prompt) {
-  const cleanedPrompt = String(prompt || "").trim();
-  const normalized = cleanedPrompt.replace(/\s+/g, "");
-  if (!normalized) return [];
-
-  if (/(撤销|回退|上一步)/.test(normalized)) {
-    return [{ type: "undo" }];
-  }
-
-  if (/(重做|恢复)/.test(normalized)) {
-    return [{ type: "redo" }];
-  }
-
-  if (/(清空|重置|重新开始)/.test(normalized)) {
-    return [{ type: "reset" }];
-  }
-
-  if (/(背景|画布)/.test(normalized) && /(改成|换成|填充|颜色)/.test(normalized)) {
-    const backgroundColor = detectColor(normalized);
-    if (backgroundColor) {
-      return [{ type: "set_background", fill: backgroundColor }];
-    }
-  }
-
-  if (/(生成一张|生成一个场景|绘制一幅|画一个场景|画一幅)/.test(normalized)) {
-    return buildSceneCommandsFromPrompt(cleanedPrompt);
-  }
-
-  const primitiveType = detectPrimitiveType(normalized);
-  if (/(添加|创建|新增|画一个|加一个)/.test(normalized) && primitiveType) {
-    const size = defaultSize(primitiveType);
-    return [
-      {
-        type: "create_element",
-        element: {
-          name: detectElementName(normalized) || defaultElementName(primitiveType),
-          type: primitiveType,
-          x: detectCoordinate(normalized, "x") ?? 180,
-          y: detectCoordinate(normalized, "y") ?? 180,
-          width: detectSize(normalized, "width") ?? size.width,
-          height: detectSize(normalized, "height") ?? size.height,
-          fill: detectColor(normalized) || defaultFill(primitiveType),
-          stroke: "#2e2418",
-          strokeWidth: primitiveType === "line" ? 4 : 2,
-          text: primitiveType === "text" ? detectQuotedText(cleanedPrompt) || "文本" : undefined,
-          fontSize: primitiveType === "text" ? 28 : undefined,
-        },
-      },
-    ];
-  }
-
-  if (/(移动|挪到|放到|拖到)/.test(normalized)) {
-    return [
-      {
-        type: "move_element",
-        target: {
-          name: detectElementName(normalized),
-          type: primitiveType,
-        },
-        to: {
-          x: detectCoordinate(normalized, "x") ?? 240,
-          y: detectCoordinate(normalized, "y") ?? 240,
-        },
-      },
-    ];
-  }
-
-  if (/(填充|涂成|改成|换成).*(红|橙|黄|绿|蓝|紫|粉|白|黑|灰|棕|青|米色)/.test(normalized)) {
-    const fill = detectColor(normalized);
-    if (fill) {
-      return [
-        {
-          type: "update_element",
-          target: {
-            name: detectElementName(normalized),
-            type: primitiveType,
-          },
-          changes: { fill },
-        },
-      ];
-    }
-  }
-
-  if (/(水平拉伸|横向拉伸|拉宽)/.test(normalized)) {
-    return [
-      {
-        type: "stretch_element",
-        target: {
-          name: detectElementName(normalized),
-          type: primitiveType,
-        },
-        axis: "x",
-        percent: detectPercent(normalized) ?? 20,
-      },
-    ];
-  }
-
-  if (/(垂直拉伸|纵向拉伸|拉高)/.test(normalized)) {
-    return [
-      {
-        type: "stretch_element",
-        target: {
-          name: detectElementName(normalized),
-          type: primitiveType,
-        },
-        axis: "y",
-        percent: detectPercent(normalized) ?? 20,
-      },
-    ];
-  }
-
-  if (/(删除|移除|去掉)/.test(normalized)) {
-    return [
-      {
-        type: "delete_element",
-        target: {
-          name: detectElementName(normalized),
-          type: primitiveType,
-        },
-      },
-    ];
-  }
-
-  return [];
-}
-
-function buildSceneCommandsFromPrompt(prompt) {
-  const normalized = String(prompt || "").replace(/\s+/g, "");
-  const commands = [
-    {
-      type: "reset_document",
-      title: sceneTitle(normalized),
-      background: sceneBackground(normalized),
-    },
-  ];
-
-  if (/(天空|日落|黄昏|海边|城市|森林)/.test(normalized)) {
-    commands.push({
-      type: "create_element",
-      element: {
-        name: "天空区域",
-        type: "rect",
-        x: 0,
-        y: 0,
-        width: 1000,
-        height: 420,
-        fill: sceneBackground(normalized),
-        stroke: sceneBackground(normalized),
-        strokeWidth: 0,
-      },
-    });
-  }
-
-  if (/(日落|太阳)/.test(normalized)) {
-    commands.push({
-      type: "create_element",
-      element: {
-        name: "太阳",
-        type: "circle",
-        x: 760,
-        y: 120,
-        width: 110,
-        height: 110,
-        fill: "#facc15",
-        stroke: "#e69b00",
-        strokeWidth: 2,
-      },
-    });
-  }
-
-  if (/(森林|树)/.test(normalized)) {
-    commands.push(
-      {
-        type: "create_element",
-        element: {
-          name: "树冠",
-          type: "triangle",
-          x: 180,
-          y: 180,
-          width: 160,
-          height: 220,
-          fill: "#2f855a",
-          stroke: "#234e3a",
-          strokeWidth: 2,
-        },
-      },
-      {
-        type: "create_element",
-        element: {
-          name: "树干",
-          type: "rect",
-          x: 235,
-          y: 365,
-          width: 50,
-          height: 130,
-          fill: "#8b5a2b",
-          stroke: "#6b3e17",
-          strokeWidth: 2,
-        },
-      },
-    );
-  }
-
-  if (/(城市|楼|建筑)/.test(normalized)) {
-    commands.push(
-      {
-        type: "create_element",
-        element: {
-          name: "建筑A",
-          type: "rect",
-          x: 160,
-          y: 230,
-          width: 130,
-          height: 290,
-          fill: "#44546a",
-          stroke: "#273445",
-          strokeWidth: 2,
-        },
-      },
-      {
-        type: "create_element",
-        element: {
-          name: "建筑B",
-          type: "rect",
-          x: 340,
-          y: 180,
-          width: 150,
-          height: 340,
-          fill: "#364152",
-          stroke: "#202733",
-          strokeWidth: 2,
-        },
-      },
-      {
-        type: "create_element",
-        element: {
-          name: "建筑C",
-          type: "rect",
-          x: 560,
-          y: 250,
-          width: 125,
-          height: 270,
-          fill: "#4b5563",
-          stroke: "#1f2937",
-          strokeWidth: 2,
-        },
-      },
-    );
-  }
-
-  if (/(海边|海|湖)/.test(normalized)) {
-    commands.push({
-      type: "create_element",
-      element: {
-        name: "水面",
-        type: "ellipse",
-        x: 460,
-        y: 520,
-        width: 620,
-        height: 180,
-        fill: "#60a5fa",
-        stroke: "#2563eb",
-        strokeWidth: 2,
-      },
-    });
-  }
-
-  if (/(山|山峰)/.test(normalized)) {
-    commands.push(
-      {
-        type: "create_element",
-        element: {
-          name: "山峰A",
-          type: "triangle",
-          x: 90,
-          y: 210,
-          width: 260,
-          height: 260,
-          fill: "#6b7280",
-          stroke: "#4b5563",
-          strokeWidth: 2,
-        },
-      },
-      {
-        type: "create_element",
-        element: {
-          name: "山峰B",
-          type: "triangle",
-          x: 330,
-          y: 190,
-          width: 300,
-          height: 300,
-          fill: "#4b5563",
-          stroke: "#374151",
-          strokeWidth: 2,
-        },
-      },
-    );
-  }
-
-  commands.push({
-    type: "create_element",
-    element: {
-      name: "说明标题",
-      type: "text",
-      x: 90,
-      y: 640,
-      width: 420,
-      height: 48,
-      fill: "#2e2418",
-      stroke: "#2e2418",
-      strokeWidth: 0,
-      text: sceneTitle(normalized),
-      fontSize: 34,
-    },
-  });
-
-  if (commands.length === 2) {
-    commands.push({
-      type: "create_element",
-      element: {
-        name: "主视觉矩形",
-        type: "rect",
-        x: 180,
-        y: 180,
-        width: 240,
-        height: 200,
-        fill: "#d86c3d",
-        stroke: "#2e2418",
-        strokeWidth: 2,
-      },
-    });
-  }
-
-  return commands;
-}
-
-function sceneTitle(text) {
-  if (/(城市|楼|建筑)/.test(text)) return "城市草图方案";
-  if (/(森林|树)/.test(text)) return "森林草图方案";
-  if (/(海边|海|湖)/.test(text)) return "水景草图方案";
-  if (/(山|山峰)/.test(text)) return "山景草图方案";
-  return "AI 绘图草图方案";
-}
-
-function sceneBackground(text) {
-  if (/(夜景|夜晚)/.test(text)) return "#1f2a44";
-  if (/(日落|黄昏)/.test(text)) return "#f4b183";
-  if (/(森林|树)/.test(text)) return "#dcefd8";
-  if (/(海边|海|湖)/.test(text)) return "#d8edf9";
-  return "#f6f1e8";
-}
-
-function detectPrimitiveType(text) {
-  const entries = [
-    ["triangle", /(三角形|三角)/],
-    ["circle", /(圆形|圆)/],
-    ["ellipse", /椭圆/],
-    ["rect", /(矩形|方块|长方形|正方形)/],
-    ["line", /(线条|直线|线段)/],
-    ["text", /(文字|文本|标题)/],
-  ];
-
-  const match = entries.find((entry) => entry[1].test(text));
-  return match ? match[0] : null;
-}
-
-function detectColor(text) {
-  const entries = [
-    ["#ef4444", /(红|红色)/],
-    ["#f97316", /(橙|橙色)/],
-    ["#facc15", /(黄|黄色|金色)/],
-    ["#22c55e", /(绿|绿色)/],
-    ["#3b82f6", /(蓝|蓝色)/],
-    ["#8b5cf6", /(紫|紫色)/],
-    ["#ec4899", /(粉|粉色)/],
-    ["#ffffff", /(白|白色)/],
-    ["#111827", /(黑|黑色|深色)/],
-    ["#9ca3af", /(灰|灰色)/],
-    ["#8b5a2b", /(棕|棕色|褐色)/],
-    ["#06b6d4", /(青|青色|湖蓝)/],
-    ["#f6f1e8", /(米色|浅米色)/],
-  ];
-
-  const match = entries.find((entry) => entry[1].test(text));
-  return match ? match[0] : null;
-}
-
-function detectPercent(text) {
-  const match = text.match(/([0-9]{1,3})%/);
-  return match ? Number(match[1]) : null;
-}
-
-function detectCoordinate(text, axis) {
-  const match = text.match(/\(([0-9]{1,4})[,，]([0-9]{1,4})\)/);
-  if (!match) return null;
-  return axis === "x" ? Number(match[1]) : Number(match[2]);
-}
-
-function detectSize(text, kind) {
-  const match = text.match(/宽([0-9]{1,4}).*高([0-9]{1,4})/);
-  if (!match) return null;
-  return kind === "width" ? Number(match[1]) : Number(match[2]);
-}
-
-function detectElementName(text) {
-  const exactPattern = /(天空区域|水面|太阳|树冠|树干|建筑A|建筑B|建筑C|山峰A|山峰B|说明标题|主视觉矩形|矩形元素|圆形元素|椭圆元素|三角形元素|线条元素|文本元素)/;
-  const exact = text.match(exactPattern);
-  if (exact) return exact[1];
-
-  const generic = text.match(/([\u4e00-\u9fa5A-Za-z0-9]+)(元素|矩形|圆形|椭圆|三角形|线条|文本)/);
-  return generic ? `${generic[1]}${generic[2]}` : null;
-}
-
-function detectQuotedText(text) {
-  const match = text.match(/["“”']([^"“”']+)["“”']/);
-  return match ? match[1] : null;
-}
-
-function defaultElementName(type) {
-  const names = {
-    rect: "矩形元素",
-    circle: "圆形元素",
-    ellipse: "椭圆元素",
-    triangle: "三角形元素",
-    line: "线条元素",
-    text: "文本元素",
-  };
-  return names[type] || "新元素";
-}
-
-function defaultSize(type) {
-  const sizes = {
-    rect: { width: 180, height: 120 },
-    circle: { width: 120, height: 120 },
-    ellipse: { width: 180, height: 110 },
-    triangle: { width: 160, height: 150 },
-    line: { width: 180, height: 8 },
-    text: { width: 260, height: 48 },
-  };
-  return sizes[type] || { width: 120, height: 120 };
-}
-
-function defaultFill(type) {
-  const fills = {
-    rect: "#d86c3d",
-    circle: "#3b82f6",
-    ellipse: "#22c55e",
-    triangle: "#f59e0b",
-    line: "#2f6f6c",
-    text: "#2e2418",
-  };
-  return fills[type] || "#d86c3d";
-}
-
-async function resolveDrawCommands({ prompt, document, width, height }) {
+async function resolveDrawCommands({ prompt, document, width, height, canvasImage, documentSummary }) {
   try {
-    const aiResult = await parseDrawCommandsWithAi({ prompt, document, width, height });
+    const aiResult = await parseDrawCommandsWithAi({ prompt, document, width, height, canvasImage, documentSummary });
     if (aiResult.ok && Array.isArray(aiResult.parsed) && aiResult.parsed.length > 0) {
       return {
         parsedCommands: aiResult.parsed,
@@ -570,29 +445,163 @@ async function resolveDrawCommands({ prompt, document, width, height }) {
       };
     }
 
-    const fallback = parseDrawCommandsWithRules(prompt);
     return {
-      parsedCommands: fallback,
+      parsedCommands: buildSafeFallbackCommands(prompt, document, width, height),
       parserMeta: {
-        mode: "rule",
+        mode: "fallback",
         provider: aiResult.provider || "alibaba",
         fallbackUsed: true,
-        message: "",
+        message: aiResult.detail || aiResult.message || "",
         reason: aiResult.reason || "ai-unavailable",
       },
     };
   } catch (error) {
     return {
-      parsedCommands: parseDrawCommandsWithRules(prompt),
+      parsedCommands: buildSafeFallbackCommands(prompt, document, width, height),
       parserMeta: {
-        mode: "rule",
+        mode: "fallback",
         provider: "alibaba",
         fallbackUsed: true,
-        message: "",
+        message: error.message || "",
         reason: error.message || "ai-parser-error",
       },
     };
   }
+}
+
+function buildSafeFallbackCommands(prompt, document, width, height) {
+  const normalized = normalizePrompt(prompt);
+  if (!normalized) {
+    return [];
+  }
+
+  const elements = Array.isArray(document?.elements) ? document.elements : [];
+  const latestRect = findLatestByType(elements, "rect");
+  const latestStar = findLatestByType(elements, "star");
+  const canvasWidth = Number(width) || document?.canvas?.width || 1000;
+  const canvasHeight = Number(height) || document?.canvas?.height || 760;
+
+  if (matchesAny(normalized, ["取消刚刚的撤回", "反撤回", "恢复刚刚的撤回", "重做", "恢复上一步"])) {
+    return [{ type: "redo" }];
+  }
+
+  if (matchesAny(normalized, ["撤销", "撤回", "回退", "上一步"])) {
+    return [{ type: "undo" }];
+  }
+
+  if (matchesAny(normalized, ["清空画布", "重置画布", "重新开始", "清空"])) {
+    return [{ type: "reset" }];
+  }
+
+  if (matchesAny(normalized, ["导出图片", "保存图片", "下载图片", "导出画布"])) {
+    return [
+      {
+        type: "invalid_operation",
+        message: "这是导出操作，请使用前端的导出图片按钮。",
+      },
+    ];
+  }
+
+  if (containsRectCreate(normalized)) {
+    return [
+      {
+        type: "create_element",
+        element: {
+          name: "矩形",
+          type: "rect",
+          x: clamp(180, 0, canvasWidth - 180),
+          y: clamp(220, 0, canvasHeight - 120),
+          width: 180,
+          height: 120,
+          fill: "#d86c3d",
+          stroke: "#2e2418",
+          strokeWidth: 2,
+        },
+      },
+    ];
+  }
+
+  if (containsRectRedUpdate(normalized)) {
+    if (!latestRect) {
+      return [{ type: "invalid_operation", message: "当前画布里还没有可修改颜色的矩形。" }];
+    }
+    return [{ type: "update_element", target: { id: latestRect.id }, changes: { fill: "#ef4444" } }];
+  }
+
+  if (containsStarCreateOnRight(normalized)) {
+    const base = latestRect || { x: 180, y: 220, width: 180, height: 120 };
+    return [
+      {
+        type: "create_element",
+        element: {
+          name: "五角星",
+          type: "star",
+          x: clamp(Math.round(base.x + base.width + 40), 0, Math.max(0, canvasWidth - 140)),
+          y: clamp(Math.round(base.y + Math.max(0, (base.height - 140) / 2)), 0, Math.max(0, canvasHeight - 140)),
+          width: 140,
+          height: 140,
+          fill: "#facc15",
+          stroke: "#2e2418",
+          strokeWidth: 2,
+        },
+      },
+    ];
+  }
+
+  if (containsMoveRectAboveStar(normalized)) {
+    if (!latestRect || !latestStar) {
+      return [{ type: "invalid_operation", message: "需要先有矩形和五角星，才能完成这次移动。" }];
+    }
+
+    return [
+      {
+        type: "move_element",
+        target: { id: latestRect.id },
+        to: {
+          x: clamp(Math.round(latestStar.x + (latestStar.width - latestRect.width) / 2), 0, Math.max(0, canvasWidth - latestRect.width)),
+          y: clamp(Math.round(latestStar.y - latestRect.height - 24), 0, Math.max(0, canvasHeight - latestRect.height)),
+        },
+      },
+    ];
+  }
+
+  return [];
+}
+
+function normalizePrompt(prompt) {
+  return String(prompt || "")
+    .trim()
+    .replace(/\s+/g, "")
+    .replace(/[，。、“”"'！？!?,.]/g, "");
+}
+
+function matchesAny(text, phrases) {
+  return phrases.some((phrase) => text.includes(phrase));
+}
+
+function containsRectCreate(text) {
+  return matchesAny(text, ["画一个矩形", "生成一个矩形", "创建一个矩形", "添加一个矩形", "画矩形", "创建矩形", "添加矩形"]);
+}
+
+function containsRectRedUpdate(text) {
+  return text.includes("矩形") && matchesAny(text, ["红色", "红"]) && matchesAny(text, ["改", "换", "变", "涂"]);
+}
+
+function containsStarCreateOnRight(text) {
+  return text.includes("五角星") && matchesAny(text, ["右边", "右侧", "右面"]) && matchesAny(text, ["画", "生成", "创建", "添加"]);
+}
+
+function containsMoveRectAboveStar(text) {
+  return text.includes("矩形") && text.includes("五角星") && matchesAny(text, ["上方", "上边", "上面", "正上方"]) && matchesAny(text, ["移动", "移到", "放到", "挪到"]);
+}
+
+function findLatestByType(elements, type) {
+  const matches = (Array.isArray(elements) ? elements : []).filter((item) => item.type === type);
+  return matches.length ? matches[matches.length - 1] : null;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
 }
 
 module.exports = {
