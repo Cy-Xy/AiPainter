@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
@@ -12,9 +12,21 @@
         <section class="panel hero-card">
           <p class="eyebrow">Contest Prototype</p>
           <h1>AI 语音绘图工具</h1>
-          <p class="subcopy">
-            当前版本以阿里云生图模型为核心。先生成第一张图，之后可以结合当前图片和文字描述继续修改，还支持框选局部区域进行定向编辑。
-          </p>
+          <p class="subcopy">同时支持 AI 绘图和 AI 生图。AI 绘图使用对象化命令驱动画布，AI 生图直接调用模型生成图片。</p>
+        </section>
+
+        <section class="panel">
+          <div class="row split">
+            <div>
+              <h2>工作模式</h2>
+              <p class="muted">在绘图与生图之间切换</p>
+            </div>
+            <span id="modeBadge" class="badge">AI 绘图</span>
+          </div>
+          <div class="mode-switch">
+            <button id="drawModeButton" class="button primary active">AI 绘图</button>
+            <button id="imageModeButton" class="button ghost">AI 生图</button>
+          </div>
         </section>
 
         <section class="panel">
@@ -25,9 +37,7 @@
             </div>
             <span id="statusBadge" class="badge idle">空闲</span>
           </div>
-          <p id="assistantMessage" class="assistant-message">
-            先输入描述生成第一张图，之后你可以继续说“把右上角天空改亮一点”这类修改要求。
-          </p>
+          <p id="assistantMessage" class="assistant-message">可以先说“添加一个蓝色圆形”，或者切到 AI 生图模式生成一张图片。</p>
           <div class="button-row">
             <button id="micButton" class="button secondary">开始语音</button>
             <button id="stopButton" class="button ghost">停止</button>
@@ -49,46 +59,48 @@
               <input id="heightInput" type="number" min="256" max="2048" step="1" value="760" />
             </label>
           </div>
-          <p class="muted">尺寸会同时用于生成新图和后续编辑，你可以自由调整比例。</p>
         </section>
 
         <section class="panel">
           <div class="row split">
-            <h2>输入描述</h2>
+            <h2>输入指令</h2>
             <button id="retryButton" class="text-button">重发上一条</button>
           </div>
-          <textarea
-            id="promptInput"
-            class="prompt-input"
-            placeholder="例如：生成一张未来城市夜景。或者：保留主体不变，只把左下角的草地改成一片湖水。"
-          ></textarea>
-          <div class="button-stack">
+          <textarea id="promptInput" class="prompt-input" placeholder="例如：添加一个蓝色圆形元素。或者：把矩形元素从 (120,180) 移动到 (400,260)。"></textarea>
+          <div id="drawActions" class="button-stack">
+            <button id="drawCommandButton" class="button primary">执行绘图指令</button>
+          </div>
+          <div id="imageActions" class="button-stack hidden">
             <button id="generateButton" class="button primary">生成新图</button>
             <button id="editButton" class="button accent">基于当前图片修改</button>
           </div>
         </section>
 
-        <section class="panel">
+        <section id="selectionPanel" class="panel hidden">
           <div class="row split">
             <h2>选区编辑</h2>
             <span id="selectionSummary" class="badge soft">未选择区域</span>
           </div>
-          <p class="muted">
-            在右侧图片上拖拽框选后，再点击“基于当前图片修改”，服务器会把选区一起提交给模型，优先做局部调整。
-          </p>
+          <p class="muted">在 AI 生图模式下，可以拖拽框选后再提交修改指令。</p>
           <div class="button-row">
             <button id="clearSelectionButton" class="button ghost">清除选区</button>
-            <button id="toggleSelectionButton" class="button secondary">开启框选</button>
+            <button id="toggleSelectionButton" class="button secondary">关闭框选</button>
           </div>
         </section>
 
         <section class="panel">
-          <h2>快捷灵感</h2>
-          <div class="chip-list">
-            <button class="chip" data-prompt="生成一张赛博朋克风的城市夜景，街道被雨水打湿，霓虹灯映在地面上。">未来城市</button>
-            <button class="chip" data-prompt="生成一张海边日落插画，天空有层次丰富的晚霞，前景是一条木栈道。">海边日落</button>
-            <button class="chip" data-prompt="保留主体不变，只把右上角天空加上几朵更蓬松的云。">补天空细节</button>
-            <button class="chip" data-prompt="保留画面主体，只把左下角改成一片花海，颜色更明亮。">局部换景</button>
+          <h2>快捷示例</h2>
+          <div id="drawChips" class="chip-list">
+            <button class="chip draw-chip" data-prompt="添加一个蓝色圆形元素，放在 (220,180)。">添加圆形</button>
+            <button class="chip draw-chip" data-prompt="添加一个橙色矩形元素，放在 (360,260)，宽 220 高 140。">添加矩形</button>
+            <button class="chip draw-chip" data-prompt="把圆形元素水平拉伸 30%。">水平拉伸</button>
+            <button class="chip draw-chip" data-prompt="把矩形元素填充成绿色。">修改颜色</button>
+          </div>
+          <div id="imageChips" class="chip-list hidden">
+            <button class="chip image-chip" data-prompt="生成一张赛博朋克城市夜景，雨后路面反光明显。">未来城市</button>
+            <button class="chip image-chip" data-prompt="生成一张海边日落插画，带有木栈道和晚霞。">海边日落</button>
+            <button class="chip image-chip" data-prompt="保留主体不变，只把右上角天空加上更厚的云层。">局部补云</button>
+            <button class="chip image-chip" data-prompt="保留当前主体，只把左下角改成花海。">局部换景</button>
           </div>
         </section>
 
@@ -97,8 +109,8 @@
           <div class="button-grid">
             <button id="undoButton" class="button ghost">撤销</button>
             <button id="redoButton" class="button ghost">重做</button>
-            <button id="resetButton" class="button ghost">清空会话</button>
-            <button id="exportButton" class="button primary">打开原图</button>
+            <button id="resetButton" class="button ghost">重置当前模式</button>
+            <button id="exportButton" class="button primary">打开图片原图</button>
           </div>
         </section>
 
@@ -114,31 +126,46 @@
       <main class="workspace">
         <section class="panel stage-header">
           <div>
-            <p class="eyebrow">Image Workspace</p>
-            <h2>当前作品</h2>
-            <p id="imageMeta" class="muted">还没有生成图片</p>
+            <p id="workspaceEyebrow" class="eyebrow">Draw Workspace</p>
+            <h2 id="workspaceTitle">当前绘图文档</h2>
+            <p id="workspaceMeta" class="muted">等待新的绘图指令</p>
           </div>
           <div class="header-badges">
-            <span id="historyBadge" class="badge soft">0 / 0</span>
-            <span id="modeBadge" class="badge">待生成</span>
+            <span id="historyBadge" class="badge soft">1 / 1</span>
+            <span id="parserBadge" class="badge soft">规则解析</span>
           </div>
         </section>
 
-        <section class="panel stage-panel">
-          <div id="emptyState" class="empty-state">
-            <strong>等待第一张图片</strong>
-            <p>输入文字描述后点击“生成新图”，这里会显示当前图片。之后每次修改都会形成一条新的历史版本。</p>
-          </div>
-          <div id="imageViewport" class="image-viewport hidden">
-            <div id="selectionOverlay" class="selection-overlay hidden"></div>
-            <img id="generatedImage" alt="当前生成图片" />
-          </div>
+        <section id="drawWorkspace" class="workspace-grid">
+          <section class="panel canvas-panel">
+            <canvas id="drawCanvas" width="1000" height="760"></canvas>
+          </section>
+          <section class="panel inspector-panel">
+            <div class="row split">
+              <h2>对象列表</h2>
+              <span id="elementCountBadge" class="badge soft">0 个对象</span>
+            </div>
+            <div id="elementList" class="element-list"></div>
+          </section>
+        </section>
+
+        <section id="imageWorkspace" class="hidden">
+          <section class="panel stage-panel">
+            <div id="emptyState" class="empty-state">
+              <strong>等待第一张图片</strong>
+              <p>在 AI 生图模式下输入描述并点击“生成新图”，这里会显示图片结果。</p>
+            </div>
+            <div id="imageViewport" class="image-viewport hidden">
+              <div id="selectionOverlay" class="selection-overlay hidden"></div>
+              <img id="generatedImage" alt="当前生成图片" />
+            </div>
+          </section>
         </section>
 
         <section class="panel timeline-panel">
           <div class="row split">
             <h2>最近历史</h2>
-            <span id="historyCount" class="badge soft">0 条记录</span>
+            <span id="historyCount" class="badge soft">1 条记录</span>
           </div>
           <div id="historyList" class="history-list"></div>
         </section>

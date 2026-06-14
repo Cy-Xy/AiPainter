@@ -1,9 +1,11 @@
-const express = require("express");
+﻿const express = require("express");
 const path = require("node:path");
 const {
   getSnapshot,
+  updateMode,
   generateImage,
   editImage,
+  executeDrawCommand,
   undo,
   redo,
   resetSession,
@@ -12,7 +14,7 @@ const {
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "4mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/api/health", (_request, response) => {
@@ -23,7 +25,34 @@ app.get("/api/session", (_request, response) => {
   response.json(getSnapshot());
 });
 
-app.post("/api/generate", async (request, response) => {
+app.post("/api/mode", (request, response) => {
+  response.json(updateMode(request.body?.mode));
+});
+
+app.post("/api/draw/command", async (request, response) => {
+  try {
+    const { prompt, width, height } = request.body || {};
+    if (!String(prompt || "").trim()) {
+      response.status(400).json({
+        ok: false,
+        message: "请输入绘图指令后再提交。",
+        state: getSnapshot(),
+      });
+      return;
+    }
+
+    const result = await executeDrawCommand({ prompt, width, height });
+    response.status(result.ok ? 200 : 400).json(result);
+  } catch (error) {
+    response.status(500).json({
+      ok: false,
+      message: error.message || "执行绘图指令时出现服务异常。",
+      state: getSnapshot(),
+    });
+  }
+});
+
+app.post("/api/image/generate", async (request, response) => {
   try {
     const { prompt, width, height } = request.body || {};
     if (!String(prompt || "").trim()) {
@@ -46,7 +75,7 @@ app.post("/api/generate", async (request, response) => {
   }
 });
 
-app.post("/api/edit", async (request, response) => {
+app.post("/api/image/edit", async (request, response) => {
   try {
     const { prompt, width, height, selection } = request.body || {};
     if (!String(prompt || "").trim()) {
@@ -69,19 +98,18 @@ app.post("/api/edit", async (request, response) => {
   }
 });
 
-app.post("/api/undo", (_request, response) => {
-  const result = undo();
+app.post("/api/undo", (request, response) => {
+  const result = undo(request.body?.mode);
   response.status(result.ok ? 200 : 400).json(result);
 });
 
-app.post("/api/redo", (_request, response) => {
-  const result = redo();
+app.post("/api/redo", (request, response) => {
+  const result = redo(request.body?.mode);
   response.status(result.ok ? 200 : 400).json(result);
 });
 
-app.post("/api/reset", (_request, response) => {
-  const result = resetSession();
-  response.json(result);
+app.post("/api/reset", (request, response) => {
+  response.json(resetSession(request.body?.mode));
 });
 
 app.listen(port, () => {

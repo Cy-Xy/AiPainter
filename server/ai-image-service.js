@@ -1,4 +1,4 @@
-const fs = require("node:fs");
+﻿const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { loadAiConfig, CONFIG_FILE } = require("./config-loader");
@@ -172,7 +172,7 @@ async function generateOrEditImage({ prompt, width, height, referenceImageUrl, r
       ok: false,
       provider: activeProvider,
       reason: result.code || `http-${response.status}`,
-      detail: result.message || "图片生成请求失败。",
+      detail: result.message || "图片请求失败。",
     };
   }
 
