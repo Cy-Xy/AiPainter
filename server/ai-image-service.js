@@ -1,7 +1,7 @@
-﻿const fs = require("node:fs");
+const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { loadAiConfig, CONFIG_FILE } = require("./config-loader");
+const { getRuntimeConfig } = require("./runtime-config");
 
 const GENERATED_DIR = path.join(__dirname, "..", "public", "generated");
 
@@ -31,7 +31,7 @@ function encodeLocalImageAsDataUrl(filePath) {
   return `data:${mimeType};base64,${buffer.toString("base64")}`;
 }
 
-function buildAlibabaPayload({ prompt, width, height, referenceImageUrl, referenceImageFilePath, selection }) {
+function buildImagePayload({ prompt, width, height, referenceImageUrl, referenceImageFilePath, selection, runtimeConfig }) {
   const { width: safeWidth, height: safeHeight } = normalizeSize(width, height);
   const content = [];
 
@@ -44,9 +44,9 @@ function buildAlibabaPayload({ prompt, width, height, referenceImageUrl, referen
   content.push({ text: prompt });
 
   const parameters = {
-    n: 1,
-    watermark: false,
-    thinking_mode: true,
+    n: runtimeConfig.imageCount || 1,
+    watermark: Boolean(runtimeConfig.watermark),
+    thinking_mode: Boolean(runtimeConfig.thinkingMode),
     size: `${safeWidth}*${safeHeight}`,
   };
 
@@ -68,7 +68,7 @@ function buildAlibabaPayload({ prompt, width, height, referenceImageUrl, referen
   }
 
   return {
-    model: "wan2.7-image-pro",
+    model: runtimeConfig.imageModel,
     input: {
       messages: [
         {
@@ -128,39 +128,33 @@ function extractImageUrl(payload) {
 }
 
 async function generateOrEditImage({ prompt, width, height, referenceImageUrl, referenceImageFilePath, selection }) {
-  const loaded = loadAiConfig();
-  const activeProvider = loaded.config.activeProvider;
-  const providerConfig = loaded.config.providers?.[activeProvider];
+  const runtimeConfig = getRuntimeConfig();
+  const activeProvider = runtimeConfig.provider || "alibaba";
 
-  if (
-    !loaded.ready ||
-    !providerConfig ||
-    !providerConfig.enabled ||
-    !providerConfig.apiKey ||
-    String(providerConfig.apiKey).includes("REPLACE_WITH")
-  ) {
+  if (!runtimeConfig.apiKey || !runtimeConfig.imageGenerationURL || !runtimeConfig.imageModel) {
     return {
       ok: false,
-      provider: activeProvider || "alibaba",
+      provider: activeProvider,
       reason: "config-not-ready",
-      detail: `请先在 ${CONFIG_FILE} 中填写可用的阿里云 API Key。`,
+      detail: "请先在页面右上角打开配置面板，填写可用的 API Key、图片接口地址和图片模型。",
     };
   }
 
-  const payload = buildAlibabaPayload({
+  const payload = buildImagePayload({
     prompt,
     width,
     height,
     referenceImageUrl,
     referenceImageFilePath,
     selection,
+    runtimeConfig,
   });
 
-  const response = await fetch(providerConfig.imageGenerationURL, {
+  const response = await fetch(runtimeConfig.imageGenerationURL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${providerConfig.apiKey}`,
+      Authorization: `Bearer ${runtimeConfig.apiKey}`,
     },
     body: JSON.stringify(payload),
   });
